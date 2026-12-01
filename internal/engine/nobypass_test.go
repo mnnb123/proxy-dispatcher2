@@ -121,6 +121,20 @@ func TestSocks5NoBypass(t *testing.T) {
 	if rt := run(true); rt != "proxy" || relayed.Load() != 1 {
 		t.Fatalf("no-bypass group: route=%q relayed=%d, want proxy/1", rt, relayed.Load())
 	}
+
+	// A block rule is skipped too: no rule touches a no-bypass group.
+	blockRe, err := rules.NewRuleEngine(&config.AppConfig{
+		DefaultBypassAction: "direct",
+		DefaultBlockAction:  "403",
+		BlockDomains:        []config.DomainRule{{Pattern: "127.0.0.1", Enabled: true}},
+	}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = NewSocks5Handler(logger, blockRe)
+	if rt := run(true); rt != "proxy" || relayed.Load() != 2 {
+		t.Fatalf("no-bypass group, blocked destination: route=%q relayed=%d, want proxy/2", rt, relayed.Load())
+	}
 }
 
 // TestSessionGroupIsNoBypass: only groups that keep history (session groups)

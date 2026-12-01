@@ -238,8 +238,9 @@ func (h *ConnHandler) handleHTTP(ctx context.Context, buffConn *engine.BufferedC
 			action = a
 		}
 	}
-	if group.NoBypass && (action.Type == "direct" || action.Type == "resource") {
-		// Session groups never leave through anything but the port's proxy.
+	if group.NoBypass {
+		// Session groups never leave through anything but the port's proxy,
+		// and block rules do not apply to them either.
 		action.Type = "proxy"
 	}
 	proto4 := "http"

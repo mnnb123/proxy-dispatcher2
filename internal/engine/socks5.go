@@ -108,8 +108,8 @@ func (h *Socks5Handler) SetResourceProxyProvider(fn func() *config.ProxyEntry) {
 // When creds is non-nil the client must complete SOCKS5 username/password
 // authentication accepted by creds before any request is served.
 //
-// noBypass keeps every destination on the upstream proxy: "direct" and
-// "resource" rules are ignored (block rules still apply).
+// noBypass keeps every destination on the upstream proxy: no rule applies
+// ("direct", "resource" and "block" are all ignored).
 func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *BufferedConn, proxy config.ProxyEntry, rotator Rotator, clientIP string, creds func(user, pass string) bool, noBypass bool) (*Socks5Result, error) {
 	const maxRetries = 3
 	var result Socks5Result
@@ -134,7 +134,7 @@ func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *Buffer
 					action = a
 				}
 			}
-			if noBypass && (action.Type == "direct" || action.Type == "resource") {
+			if noBypass {
 				action.Type = "proxy"
 			}
 			h.logger.Debug("socks5 rule eval", "domain", ruleHost, "action", action.Type, "target", targetAddr)

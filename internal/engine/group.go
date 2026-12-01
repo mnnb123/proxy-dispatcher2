@@ -16,8 +16,8 @@ type ManagedGroup struct {
 	Rotator Rotator
 	Mode    string
 	// NoBypass: traffic of this group always leaves through the port's own
-	// proxy. Bypass rules (direct / resource proxy), auto-bypass and the
-	// budget's "go direct" action are skipped; block rules still apply.
+	// proxy. No rule applies: bypass rules (direct / resource proxy), block
+	// rules, auto-bypass and the budget's "go direct" action are all skipped.
 	// Set for session groups, whose customers pay for the proxy's IP,
 	// unless the group's Bypass option is on.
 	NoBypass bool
