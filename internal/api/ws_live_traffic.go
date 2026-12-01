@@ -82,6 +82,9 @@ func (s *Server) validateWSToken(token string) (string, error) {
 func (s *Server) wsWritePump(conn *websocket.Conn, client *report.WSClient) {
 	defer conn.Close()
 	for msg := range client.Send {
+		if !wsPortMatches(msg, client.Port()) {
+			continue
+		}
 		if f := client.GetFilter(); f != "" {
 			if !strings.Contains(string(msg), f) {
 				continue
@@ -91,6 +94,18 @@ func (s *Server) wsWritePump(conn *websocket.Conn, client *report.WSClient) {
 			break
 		}
 	}
+}
+
+// wsPortMatches reports whether a live-traffic message belongs to the listen
+// port the client asked for (0 = every port).
+func wsPortMatches(msg []byte, port int) bool {
+	if port <= 0 {
+		return true
+	}
+	var e struct {
+		ListenPort int `json:"listen_port"`
+	}
+	return json.Unmarshal(msg, &e) == nil && e.ListenPort == port
 }
 
 func (s *Server) wsReadPump(conn *websocket.Conn, client *report.WSClient) {
@@ -106,6 +121,7 @@ func (s *Server) wsReadPump(conn *websocket.Conn, client *report.WSClient) {
 		var cmd struct {
 			Action string `json:"action"`
 			Filter string `json:"filter,omitempty"`
+			Port   int    `json:"port,omitempty"`
 		}
 		if json.Unmarshal(msg, &cmd) != nil {
 			continue
@@ -117,6 +133,7 @@ func (s *Server) wsReadPump(conn *websocket.Conn, client *report.WSClient) {
 			client.SetPaused(false)
 		case "filter":
 			client.SetFilter(cmd.Filter)
+			client.SetPort(cmd.Port)
 		}
 	}
 }

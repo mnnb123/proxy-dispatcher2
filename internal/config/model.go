@@ -50,6 +50,11 @@ type ProxyGroup struct {
 	// KeepHistory marks a "session" group: every replaced list is archived
 	// (with recorded public IPs) so it can be searched and re-attached.
 	KeepHistory bool `json:"keep_history,omitempty"`
+	// Bypass lets a session group follow the bypass rules (direct /
+	// resource proxy, auto-bypass, budget "go direct") like any other group.
+	// Off by default: all traffic of a session group leaves through the
+	// port's own proxy.
+	Bypass bool `json:"bypass,omitempty"`
 	// SessionAPI lets customers change the IP of a port of this session
 	// group through the key-authenticated /api/pub/port/... endpoints.
 	SessionAPI *SessionAPIConfig `json:"session_api,omitempty"`

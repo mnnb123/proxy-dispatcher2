@@ -18,8 +18,11 @@ type ManagedGroup struct {
 	// NoBypass: traffic of this group always leaves through the port's own
 	// proxy. Bypass rules (direct / resource proxy), auto-bypass and the
 	// budget's "go direct" action are skipped; block rules still apply.
-	// Set for session groups, whose customers pay for the proxy's IP.
+	// Set for session groups, whose customers pay for the proxy's IP,
+	// unless the group's Bypass option is on.
 	NoBypass bool
+	// Session: the group keeps history (a ShopSocks5 session group).
+	Session bool
 }
 
 // GroupManager maps inbound ports to proxy groups.
@@ -69,7 +72,8 @@ func NewGroupManager(groups []config.ProxyGroup, mappings []config.PortMapping, 
 			Proxies: ptrs,
 			Rotator:  rot,
 			Mode:     g.RotationMode,
-			NoBypass: g.KeepHistory,
+			NoBypass: g.KeepHistory && !g.Bypass,
+			Session:  g.KeepHistory,
 		}
 	}
 	for _, m := range mappings {

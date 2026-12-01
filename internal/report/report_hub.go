@@ -15,7 +15,14 @@ type WSClient struct {
 	mu     sync.Mutex
 	filter string
 	paused atomic.Bool
+	port   atomic.Int64
 }
+
+// SetPort limits delivery to entries of one listen port (0 = every port).
+func (c *WSClient) SetPort(p int) { c.port.Store(int64(p)) }
+
+// Port returns the listen port delivery is limited to, 0 for none.
+func (c *WSClient) Port() int { return int(c.port.Load()) }
 
 // NewWSClient creates a WSClient with a send buffer of bufSize messages.
 func NewWSClient(bufSize int) *WSClient {

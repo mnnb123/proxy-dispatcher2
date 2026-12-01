@@ -338,6 +338,10 @@
           <label class="toggle-label" for="akUnique">Không lấy IP đang có ở port khác trong nhóm (IP đã dùng trước đây vẫn được lấy lại, để đỡ tốn sock)</label>
           <input type="checkbox" id="akUnique">
         </div>
+        <div class="toggle-row">
+          <label class="toggle-label" for="akBypass">Bypass: áp dụng các RULES Bypass cho nhóm này (bỏ tích = toàn bộ traffic đi qua sock của port, không áp dụng RULES Bypass)</label>
+          <input type="checkbox" id="akBypass">
+        </div>
         <div class="row">
           <div class="col"><label for="akTarget">Số port cần giữ sống</label><input type="number" id="akTarget" min="1" value="30"></div>
           <div class="col"><label for="akPorts">Port cần giữ (bỏ trống = các port đầu nhóm)</label><input type="text" id="akPorts" placeholder="40010-40039,40050"></div>
@@ -821,6 +825,7 @@
           <button class="btn btn-sm" id="wsPauseBtn">Pause</button>
           <button class="btn btn-sm" id="wsResumeBtn">Resume</button>
           <button class="btn btn-sm btn-danger" id="wsClearBtn">Clear</button>
+          <input type="number" id="wsPort" placeholder="Port..." min="1" max="65535" style="width:100px" aria-label="Filter by port">
           <input type="text" id="wsFilter" placeholder="Filter domain..." style="width:180px" aria-label="Filter by domain">
           <button class="btn btn-sm" id="wsFilterBtn">Apply Filter</button>
         </div>

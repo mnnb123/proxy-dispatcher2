@@ -827,7 +827,7 @@ function wsConnect() {
   if (liveWS && liveWS.readyState <= 1) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   liveWS = new WebSocket(proto + '//' + location.host + '/ws/live-traffic?token=' + authToken);
-  liveWS.onopen = () => { document.getElementById('wsStatus').textContent = 'connected'; document.getElementById('wsStatus').style.color = 'var(--color-success)'; };
+  liveWS.onopen = () => { document.getElementById('wsStatus').textContent = 'connected'; document.getElementById('wsStatus').style.color = 'var(--color-success)'; wsApplyFilter(); };
   liveWS.onclose = () => { document.getElementById('wsStatus').textContent = 'disconnected'; document.getElementById('wsStatus').style.color = 'var(--color-danger)'; };
   liveTrafficRows = {};
   liveWS.onmessage = (evt) => {
@@ -891,7 +891,16 @@ document.getElementById('wsConnectBtn').addEventListener('click', wsConnect);
 document.getElementById('wsPauseBtn').addEventListener('click', () => wsSend({action:'pause'}));
 document.getElementById('wsResumeBtn').addEventListener('click', () => wsSend({action:'resume'}));
 document.getElementById('wsClearBtn').addEventListener('click', () => { document.getElementById('liveTrafficBody').innerHTML = ''; liveTrafficRows = {}; });
-document.getElementById('wsFilterBtn').addEventListener('click', () => wsSend({action:'filter', filter: document.getElementById('wsFilter').value}));
+// Port + domain filter; an empty port shows every port.
+function wsApplyFilter() {
+  wsSend({action:'filter', filter: document.getElementById('wsFilter').value.trim(), port: parseInt(document.getElementById('wsPort').value, 10) || 0});
+}
+document.getElementById('wsFilterBtn').addEventListener('click', () => {
+  // Rows of other ports/domains shown so far no longer belong to the view.
+  document.getElementById('liveTrafficBody').innerHTML = ''; liveTrafficRows = {};
+  wsApplyFilter();
+});
+['wsPort', 'wsFilter'].forEach(id => document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('wsFilterBtn').click(); }));
 
 // Ring buffer stats
 async function refreshReportStats() {
@@ -1416,7 +1425,7 @@ async function akLoad(statusOnly) {
   const c = r.data.config || {}, st = r.data.status || {};
   const first = r.data.port_start || 0;
   akCfg = c; akFirst = first;
-  if (!statusOnly) akFillForm(c, first);
+  if (!statusOnly) { akFillForm(c, first); document.getElementById('akBypass').checked = !!r.data.bypass; }
   tag.textContent = c.enabled ? '— ĐANG BẬT' : '— đang tắt';
   if (!c.enabled) { stBox.textContent = ''; akSpent = -1; akRenderPorts(); return; }
   let t = 'Port ' + (c.ports || (first + '–' + (first + c.target - 1))) + ' (' + c.target + ' port): ' + st.alive + ' sống, ' + st.dead + ' chết, ' + st.empty + ' trống' +
@@ -1453,6 +1462,7 @@ document.getElementById('akSaveBtn').addEventListener('click', async () => {
   const body = {
     enabled: document.getElementById('akEnabled').checked,
     unique: document.getElementById('akUnique').checked,
+    bypass: document.getElementById('akBypass').checked,
     target: parseInt(document.getElementById('akTarget').value, 10) || 0,
     ports: document.getElementById('akPorts').value.trim(),
     check_sec: parseInt(document.getElementById('akCheck').value, 10) || 0,

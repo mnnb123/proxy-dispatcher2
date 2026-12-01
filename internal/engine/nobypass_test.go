@@ -131,9 +131,11 @@ func TestSessionGroupIsNoBypass(t *testing.T) {
 	gm, err := NewGroupManager([]config.ProxyGroup{
 		{Name: "normal", Proxies: px, RotationMode: "roundrobin"},
 		{Name: "session", Proxies: px, RotationMode: "roundrobin", KeepHistory: true},
+		{Name: "session-bypass", Proxies: px, RotationMode: "roundrobin", KeepHistory: true, Bypass: true},
 	}, []config.PortMapping{
 		{PortStart: 30000, PortEnd: 30000, GroupName: "normal"},
 		{PortStart: 40000, PortEnd: 40000, GroupName: "session"},
+		{PortStart: 40001, PortEnd: 40001, GroupName: "session-bypass"},
 	}, logger)
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +145,10 @@ func TestSessionGroupIsNoBypass(t *testing.T) {
 	}
 	if g, _ := gm.GetGroupForPort(40000); g == nil || !g.NoBypass {
 		t.Fatal("session group must be no-bypass")
+	}
+	// The Bypass option turns the rules back on; the group stays a session group.
+	if g, _ := gm.GetGroupForPort(40001); g == nil || g.NoBypass || !g.Session {
+		t.Fatal("session group with the Bypass option must follow bypass rules and stay a session group")
 	}
 }
 

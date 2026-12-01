@@ -449,7 +449,7 @@ func (s *Server) handleGetAutoKeep(w http.ResponseWriter, r *http.Request) {
 	if g.AutoKeep != nil {
 		c = *g.AutoKeep
 	}
-	out := map[string]interface{}{"config": c, "configured": g.AutoKeep != nil}
+	out := map[string]interface{}{"config": c, "configured": g.AutoKeep != nil, "bypass": g.Bypass}
 	if m, mapped := s.groupMapping(g.Name); mapped {
 		out["port_start"], out["capacity"] = m.PortStart, m.PortEnd-m.PortStart+1
 	}
@@ -472,11 +472,16 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var c config.AutoKeepConfig
-	if err := decodeJSON(r, &c); err != nil {
+	var req struct {
+		config.AutoKeepConfig
+		// Bypass: the group follows the bypass rules (ProxyGroup.Bypass).
+		Bypass bool `json:"bypass"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
 		respondError(w, http.StatusBadRequest, "bad json")
 		return
 	}
+	c := req.AutoKeepConfig
 	f := ssFetchReq{Qty: 1, Country: c.Country, State: c.State, City: c.City, SockType: c.SockType, Level: c.Level}
 	if err := f.normalize(); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
@@ -527,6 +532,7 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 	groups := make([]config.ProxyGroup, len(prev))
 	copy(groups, prev)
 	g.AutoKeep = &c
+	g.Bypass = req.Bypass
 	groups[idx] = g
 	s.cfg.ProxyGroups = groups
 	if err := config.SaveConfig(s.cfgPath, s.cfg); err != nil {

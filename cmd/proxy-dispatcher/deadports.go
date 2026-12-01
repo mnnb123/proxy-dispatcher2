@@ -70,7 +70,7 @@ func (w *deadPortWatcher) compute(ports []int, off bool) map[int]bool {
 	down := make(map[int]bool)
 	for _, port := range ports {
 		g, err := w.groups.GetGroupForPort(port)
-		if err != nil || g == nil || !g.NoBypass {
+		if err != nil || g == nil || !g.Session {
 			continue // only session (ShopSocks5) groups
 		}
 		p, ok := w.groups.GetProxyForPort(port)
