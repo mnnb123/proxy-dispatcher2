@@ -142,7 +142,7 @@ func TestSocks5SniffsDomainForIPTarget(t *testing.T) {
 				done <- nil
 				return
 			}
-			res, _ := h.HandleConnection(context.Background(), bc, upstream, nil, "127.0.0.1", nil, false)
+			res, _ := h.HandleConnection(context.Background(), bc, upstream, nil, "127.0.0.1", nil, false, nil)
 			done <- res
 		}()
 

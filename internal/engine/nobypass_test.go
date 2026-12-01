@@ -63,6 +63,7 @@ func TestSocks5NoBypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := NewSocks5Handler(logger, re)
+	var direct func(host string) bool // the group's direct domains, if any
 
 	run := func(noBypass bool) string {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -83,7 +84,7 @@ func TestSocks5NoBypass(t *testing.T) {
 				done <- nil
 				return
 			}
-			res, _ := h.HandleConnection(context.Background(), bc, upstream, nil, "127.0.0.1", nil, noBypass)
+			res, _ := h.HandleConnection(context.Background(), bc, upstream, nil, "127.0.0.1", nil, noBypass, direct)
 			done <- res
 		}()
 
@@ -135,6 +136,18 @@ func TestSocks5NoBypass(t *testing.T) {
 	if rt := run(true); rt != "proxy" || relayed.Load() != 2 {
 		t.Fatalf("no-bypass group, blocked destination: route=%q relayed=%d, want proxy/2", rt, relayed.Load())
 	}
+
+	// A direct domain of the group leaves straight from this server, even
+	// for a no-bypass group and even when a block rule names it.
+	direct = func(host string) bool { return host == "127.0.0.1" }
+	if rt := run(true); rt != "direct" || relayed.Load() != 2 {
+		t.Fatalf("no-bypass group, direct domain: route=%q relayed=%d, want direct/2", rt, relayed.Load())
+	}
+	// Other destinations of that group still use the proxy.
+	direct = func(host string) bool { return host == "elsewhere.example" }
+	if rt := run(true); rt != "proxy" || relayed.Load() != 3 {
+		t.Fatalf("no-bypass group, other destination: route=%q relayed=%d, want proxy/3", rt, relayed.Load())
+	}
 }
 
 // TestSessionGroupIsNoBypass: only groups that keep history (session groups)
@@ -145,7 +158,8 @@ func TestSessionGroupIsNoBypass(t *testing.T) {
 	gm, err := NewGroupManager([]config.ProxyGroup{
 		{Name: "normal", Proxies: px, RotationMode: "roundrobin"},
 		{Name: "session", Proxies: px, RotationMode: "roundrobin", KeepHistory: true},
-		{Name: "session-bypass", Proxies: px, RotationMode: "roundrobin", KeepHistory: true, Bypass: true},
+		{Name: "session-bypass", Proxies: px, RotationMode: "roundrobin", KeepHistory: true, Bypass: true,
+			DirectDomains: []string{"IOSAPPS.itunes.apple.com", "*.cdn.example.com"}},
 	}, []config.PortMapping{
 		{PortStart: 30000, PortEnd: 30000, GroupName: "normal"},
 		{PortStart: 40000, PortEnd: 40000, GroupName: "session"},
@@ -163,6 +177,23 @@ func TestSessionGroupIsNoBypass(t *testing.T) {
 	// The Bypass option turns the rules back on; the group stays a session group.
 	if g, _ := gm.GetGroupForPort(40001); g == nil || g.NoBypass || !g.Session {
 		t.Fatal("session group with the Bypass option must follow bypass rules and stay a session group")
+	}
+	g, _ := gm.GetGroupForPort(40001)
+	for host, want := range map[string]bool{
+		"iosapps.itunes.apple.com":    true,
+		"IOSAPPS.ITUNES.APPLE.COM.":   true,
+		"a.iosapps.itunes.apple.com":  true, // subdomain
+		"x.cdn.example.com":           true,
+		"itunes.apple.com":            false, // parent domain
+		"notiosapps.itunes.apple.com": false,
+		"":                            false,
+	} {
+		if got := g.GoesDirect(host); got != want {
+			t.Errorf("GoesDirect(%q) = %v, want %v", host, got, want)
+		}
+	}
+	if n, _ := gm.GetGroupForPort(30000); n.GoesDirect("iosapps.itunes.apple.com") {
+		t.Error("a group without direct domains must send nothing direct")
 	}
 }
 

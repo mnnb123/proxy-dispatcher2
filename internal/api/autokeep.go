@@ -449,7 +449,7 @@ func (s *Server) handleGetAutoKeep(w http.ResponseWriter, r *http.Request) {
 	if g.AutoKeep != nil {
 		c = *g.AutoKeep
 	}
-	out := map[string]interface{}{"config": c, "configured": g.AutoKeep != nil, "bypass": g.Bypass}
+	out := map[string]interface{}{"config": c, "configured": g.AutoKeep != nil, "bypass": g.Bypass, "direct_domains": append([]string{}, g.DirectDomains...)}
 	if m, mapped := s.groupMapping(g.Name); mapped {
 		out["port_start"], out["capacity"] = m.PortStart, m.PortEnd-m.PortStart+1
 	}
@@ -476,10 +476,20 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 		config.AutoKeepConfig
 		// Bypass: the group follows the bypass rules (ProxyGroup.Bypass).
 		Bypass bool `json:"bypass"`
+		// DirectDomains: ProxyGroup.DirectDomains; absent keeps the list.
+		DirectDomains *[]string `json:"direct_domains"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		respondError(w, http.StatusBadRequest, "bad json")
 		return
+	}
+	direct := s.cfg.ProxyGroups[idx].DirectDomains
+	if req.DirectDomains != nil {
+		var err error
+		if direct, err = config.NormalizeDirectDomains(*req.DirectDomains); err != nil {
+			respondError(w, http.StatusBadRequest, "domain di thang: "+err.Error())
+			return
+		}
 	}
 	c := req.AutoKeepConfig
 	f := ssFetchReq{Qty: 1, Country: c.Country, State: c.State, City: c.City, SockType: c.SockType, Level: c.Level}
@@ -531,14 +541,25 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 	prev := s.cfg.ProxyGroups
 	groups := make([]config.ProxyGroup, len(prev))
 	copy(groups, prev)
+	routingChanged := g.Bypass != req.Bypass || strings.Join(g.DirectDomains, ",") != strings.Join(direct, ",")
 	g.AutoKeep = &c
 	g.Bypass = req.Bypass
+	g.DirectDomains = direct
 	groups[idx] = g
 	s.cfg.ProxyGroups = groups
 	if err := config.SaveConfig(s.cfgPath, s.cfg); err != nil {
 		s.cfg.ProxyGroups = prev
 		respondError(w, http.StatusInternalServerError, "save failed")
 		return
+	}
+	// Bypass and the direct domains live in the running groups: apply them
+	// now. Left alone when unchanged, so saving the auto-keep settings does
+	// not rebuild every group.
+	if routingChanged && s.onConfigReload != nil {
+		if err := s.onConfigReload(); err != nil {
+			respondError(w, http.StatusInternalServerError, "saved, but apply failed: "+err.Error())
+			return
+		}
 	}
 	if s.onConfigSave != nil {
 		s.onConfigSave()

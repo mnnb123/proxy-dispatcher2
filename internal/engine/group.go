@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,25 @@ type ManagedGroup struct {
 	NoBypass bool
 	// Session: the group keeps history (a ShopSocks5 session group).
 	Session bool
+	// direct: domains of a session group that leave straight from this
+	// server (config.ProxyGroup.DirectDomains, normalized). Never changed
+	// after the group is built.
+	direct []string
+}
+
+// GoesDirect reports whether host is one of the group's direct domains (or
+// a subdomain of one): it then skips the port's proxy.
+func (g *ManagedGroup) GoesDirect(host string) bool {
+	if g == nil || len(g.direct) == 0 || host == "" {
+		return false
+	}
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, d := range g.direct {
+		if h == d || strings.HasSuffix(h, "."+d) {
+			return true
+		}
+	}
+	return false
 }
 
 // GroupManager maps inbound ports to proxy groups.
@@ -67,14 +87,20 @@ func NewGroupManager(groups []config.ProxyGroup, mappings []config.PortMapping, 
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", g.Name, err)
 		}
-		gm.groups[g.Name] = &ManagedGroup{
-			Name:    g.Name,
-			Proxies: ptrs,
+		mg := &ManagedGroup{
+			Name:     g.Name,
+			Proxies:  ptrs,
 			Rotator:  rot,
 			Mode:     g.RotationMode,
 			NoBypass: g.KeepHistory && !g.Bypass,
 			Session:  g.KeepHistory,
 		}
+		if g.KeepHistory {
+			// Entries were validated when saved; a bad hand-edited list is
+			// ignored rather than stopping the reload.
+			mg.direct, _ = config.NormalizeDirectDomains(g.DirectDomains)
+		}
+		gm.groups[g.Name] = mg
 	}
 	for _, m := range mappings {
 		g, ok := gm.groups[m.GroupName]

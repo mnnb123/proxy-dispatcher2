@@ -110,7 +110,11 @@ func (h *Socks5Handler) SetResourceProxyProvider(fn func() *config.ProxyEntry) {
 //
 // noBypass keeps every destination on the upstream proxy: no rule applies
 // ("direct", "resource" and "block" are all ignored).
-func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *BufferedConn, proxy config.ProxyEntry, rotator Rotator, clientIP string, creds func(user, pass string) bool, noBypass bool) (*Socks5Result, error) {
+//
+// direct, when non-nil, names the destinations that leave straight from this
+// server whatever the rules or noBypass say (a session group's direct
+// domains).
+func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *BufferedConn, proxy config.ProxyEntry, rotator Rotator, clientIP string, creds func(user, pass string) bool, noBypass bool, direct func(host string) bool) (*Socks5Result, error) {
 	const maxRetries = 3
 	var result Socks5Result
 	var portOnce sync.Once
@@ -136,6 +140,9 @@ func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *Buffer
 			}
 			if noBypass {
 				action.Type = "proxy"
+			}
+			if direct != nil && direct(ruleHost) {
+				action.Type = "direct"
 			}
 			h.logger.Debug("socks5 rule eval", "domain", ruleHost, "action", action.Type, "target", targetAddr)
 			switch action.Type {

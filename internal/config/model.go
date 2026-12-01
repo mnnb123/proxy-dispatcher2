@@ -55,6 +55,11 @@ type ProxyGroup struct {
 	// Off by default: all traffic of a session group leaves through the
 	// port's own proxy.
 	Bypass bool `json:"bypass,omitempty"`
+	// DirectDomains: destinations of a session group that leave straight
+	// from this server instead of through the port's proxy (large downloads
+	// a slow residential sock would crawl through). A domain covers its
+	// subdomains. Everything else keeps going through the proxy.
+	DirectDomains []string `json:"direct_domains,omitempty"`
 	// SessionAPI lets customers change the IP of a port of this session
 	// group through the key-authenticated /api/pub/port/... endpoints.
 	SessionAPI *SessionAPIConfig `json:"session_api,omitempty"`

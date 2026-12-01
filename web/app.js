@@ -1425,7 +1425,7 @@ async function akLoad(statusOnly) {
   const c = r.data.config || {}, st = r.data.status || {};
   const first = r.data.port_start || 0;
   akCfg = c; akFirst = first;
-  if (!statusOnly) { akFillForm(c, first); document.getElementById('akBypass').checked = !!r.data.bypass; }
+  if (!statusOnly) { akFillForm(c, first); document.getElementById('akBypass').checked = !!r.data.bypass; document.getElementById('akDirect').value = (r.data.direct_domains || []).join('\n'); }
   tag.textContent = c.enabled ? '— ĐANG BẬT' : '— đang tắt';
   if (!c.enabled) { stBox.textContent = ''; akSpent = -1; akRenderPorts(); return; }
   let t = 'Port ' + (c.ports || (first + '–' + (first + c.target - 1))) + ' (' + c.target + ' port): ' + st.alive + ' sống, ' + st.dead + ' chết, ' + st.empty + ' trống' +
@@ -1463,6 +1463,7 @@ document.getElementById('akSaveBtn').addEventListener('click', async () => {
     enabled: document.getElementById('akEnabled').checked,
     unique: document.getElementById('akUnique').checked,
     bypass: document.getElementById('akBypass').checked,
+    direct_domains: document.getElementById('akDirect').value.split(/[\s,;]+/).filter(Boolean),
     target: parseInt(document.getElementById('akTarget').value, 10) || 0,
     ports: document.getElementById('akPorts').value.trim(),
     check_sec: parseInt(document.getElementById('akCheck').value, 10) || 0,

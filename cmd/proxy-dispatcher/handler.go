@@ -142,7 +142,7 @@ func (h *ConnHandler) handleSOCKS5(ctx context.Context, buffConn *engine.Buffere
 	if needAuth {
 		creds = h.whitelistMgr.CheckAccount
 	}
-	sResult, sErr := h.socks5H.HandleConnection(ctx, buffConn, *proxy, group.Rotator, clientIP, creds, group.NoBypass)
+	sResult, sErr := h.socks5H.HandleConnection(ctx, buffConn, *proxy, group.Rotator, clientIP, creds, group.NoBypass, group.GoesDirect)
 	latency := time.Since(startTime).Milliseconds()
 	if sResult != nil && sResult.AuthDenied {
 		h.authFailed(outputPort, clientIP, "socks5", sResult.AuthTried)
@@ -242,6 +242,10 @@ func (h *ConnHandler) handleHTTP(ctx context.Context, buffConn *engine.BufferedC
 		// Session groups never leave through anything but the port's proxy,
 		// and block rules do not apply to them either.
 		action.Type = "proxy"
+	}
+	if group.GoesDirect(reqInfo.Host) {
+		// A direct domain of the session group: straight from this server.
+		action.Type = "direct"
 	}
 	proto4 := "http"
 	if reqInfo.IsHTTPS {
