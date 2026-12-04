@@ -486,7 +486,34 @@ async function loadWhitelist() {
 
   loadBannedIPs();
   loadOutputAccounts();
+  loadWhitelistSync();
 }
+
+// ── Whitelist sync link ────────────────────────────────────
+async function loadWhitelistSync() {
+  const r = await apiCall('GET', '/api/config/whitelist/sync');
+  if (!r.ok) return;
+  const d = r.data;
+  const inp = document.getElementById('wlSyncUrl');
+  if (document.activeElement !== inp) inp.value = d.url || '';
+  const st = document.getElementById('wlSyncStatus');
+  if (!d.url) { st.textContent = 'Đang tắt.'; return; }
+  if (!d.last_at) { st.textContent = 'Đang bật, chưa đọc link lần nào.'; return; }
+  const when = new Date(d.last_at * 1000).toLocaleTimeString();
+  st.textContent = d.last_error
+    ? 'Lần đọc gần nhất (' + when + ') lỗi: ' + d.last_error + '. Whitelist được giữ nguyên.'
+    : 'Lần đọc gần nhất ' + when + ': ' + ((d.ips || []).join(', ') || 'không có IP');
+}
+
+document.getElementById('wlSyncSaveBtn').addEventListener('click', async () => {
+  const url = document.getElementById('wlSyncUrl').value.trim();
+  setMsg('wlSyncMsg', 'Đang kiểm tra link…', false);
+  const r = await apiCall('POST', '/api/config/whitelist/sync', { url });
+  if (!r.ok) { setMsg('wlSyncMsg', r.data.error || 'Failed', true); return; }
+  const added = r.data.added || [];
+  setMsg('wlSyncMsg', !url ? 'Đã tắt tự cập nhật.' : (added.length ? 'Đã lưu. Vừa thêm: ' + added.join(', ') : 'Đã lưu. Các IP của link đã có sẵn trong whitelist.'), false);
+  loadWhitelist();
+});
 
 // ── Output accounts (user/pass on output ports) ────────────
 async function loadOutputAccounts() {
@@ -567,7 +594,7 @@ function renderWhitelistTable(entries) {
   let html = '<table class="mini-table"><tr><th>IP</th><th>Type</th><th>Note</th><th>Expires</th><th></th></tr>';
   entries.forEach(e => {
     const exp = e.expires_at ? new Date(e.expires_at * 1000).toLocaleString() : 'Never';
-    html += '<tr><td>' + e.ip + '</td><td>' + (e.type||'single') + '</td><td>' + (e.note||'') + '</td><td>' + exp + '</td>';
+    html += '<tr><td>' + escH(e.ip) + '</td><td>' + escH(e.type||'single') + '</td><td>' + escH(e.note||'') + '</td><td>' + exp + '</td>';
     html += '<td><button class="btn btn-xs" class="btn-danger" onclick="removeWhitelistIP(\'' + e.ip + '\')">X</button></td></tr>';
   });
   html += '</table>';

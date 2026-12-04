@@ -212,6 +212,30 @@ func (wm *WhitelistManager) AddEntry(entry config.WhitelistEntry) error {
 	return nil
 }
 
+// SetExpiry changes when the single-IP entries for ip expire (0 = never).
+// It reports whether such an entry exists.
+func (wm *WhitelistManager) SetExpiry(ip string, exp int64) bool {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+
+	found := false
+	for i := range wm.entries {
+		if wm.entries[i].IP == ip && wm.entries[i].Type != "cidr" {
+			wm.entries[i].ExpiresAt = exp
+			found = true
+		}
+	}
+	if !found {
+		return false
+	}
+	if exp > 0 {
+		wm.tempExpiry[ip] = exp
+	} else {
+		delete(wm.tempExpiry, ip)
+	}
+	return true
+}
+
 // RemoveEntry removes an IP from the whitelist.
 func (wm *WhitelistManager) RemoveEntry(ip string) error {
 	wm.mu.Lock()

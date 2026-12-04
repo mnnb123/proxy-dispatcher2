@@ -182,6 +182,9 @@ type WhitelistEntry struct {
 	Note      string `json:"note,omitempty"`
 	ExpiresAt int64  `json:"expires_at"`
 	CreatedAt int64  `json:"created_at"`
+	// Auto marks an entry added by the whitelist sync link (see
+	// WhitelistConfig.SyncURL); only such entries are ever expired by it.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // AutoBanConfig controls brute-force auto-banning.
@@ -232,6 +235,9 @@ type WhitelistConfig struct {
 	// Accounts let clients outside the IP whitelist authenticate with
 	// user/pass. Only consulted while the whitelist is enabled.
 	Accounts []OutputAccount `json:"accounts,omitempty"`
+	// SyncURL returns the client sites' current public IPs; they are added
+	// to the whitelist automatically (see internal/api/whitelist_sync.go).
+	SyncURL string `json:"sync_url,omitempty"`
 }
 
 // AutoBypassConfig controls automatic large-content bypass.

@@ -134,6 +134,7 @@ func (s *Server) handlePostWhitelist(w http.ResponseWriter, r *http.Request) {
 	// Output accounts are managed by their own endpoints; this form does not
 	// send them, so keep the stored ones.
 	req.Accounts = s.cfg.Whitelist.Accounts
+	req.SyncURL = s.cfg.Whitelist.SyncURL
 	if err := s.whitelistMgr.Reload(req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid whitelist: "+err.Error())
 		return

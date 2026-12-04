@@ -171,6 +171,8 @@ func NewServerWithDeps(d ServerDeps) *Server {
 	s.mux.HandleFunc("POST /api/config/whitelist/add", s.handleAddWhitelistIP)
 	s.mux.HandleFunc("DELETE /api/config/whitelist/remove", s.handleRemoveWhitelistIP)
 	s.mux.HandleFunc("GET /api/config/whitelist/my-ip", s.handleMyIP)
+	s.mux.HandleFunc("GET /api/config/whitelist/sync", s.handleGetWhitelistSync)
+	s.mux.HandleFunc("POST /api/config/whitelist/sync", s.handlePostWhitelistSync)
 	s.mux.HandleFunc("GET /api/config/whitelist/accounts", s.handleGetOutputAccounts)
 	s.mux.HandleFunc("POST /api/config/whitelist/accounts", s.handlePostOutputAccount)
 	s.mux.HandleFunc("DELETE /api/config/whitelist/accounts", s.handleDeleteOutputAccount)
@@ -323,6 +325,7 @@ func cfgLockFor(r *http.Request) cfgLockMode {
 		p == "/api/config/shopsocks5/account",
 		p == "/api/config/shopsocks5/notify-test",
 		p == "/api/config/shopsocks5/exclude",
+		p == "/api/config/whitelist/sync",
 		strings.HasPrefix(p, "/api/pub/"):
 		return cfgLockNone
 	}
