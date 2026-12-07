@@ -231,6 +231,7 @@ func NewServerWithDeps(d ServerDeps) *Server {
 	s.mux.HandleFunc("/api/pub/port/{port}", s.handlePubPortStatus)
 	s.mux.HandleFunc("/api/pub/port/{port}/new", s.handlePubPortNew)
 	s.mux.HandleFunc("/api/pub/port/{port}/recall", s.handlePubPortRecall)
+	s.mux.HandleFunc("/api/pub/port/{port}/renew", s.handlePubPortRenew)
 	s.mux.HandleFunc("GET /api/config/shopsocks5", s.handleGetShopSocks5)
 	s.mux.HandleFunc("POST /api/config/shopsocks5", s.handlePostShopSocks5)
 	s.mux.HandleFunc("GET /api/config/shopsocks5/account", s.handleShopSocks5Account)

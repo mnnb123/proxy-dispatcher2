@@ -18,9 +18,11 @@ import (
 // public API does not expose: every sock with its exit IP, location, ISP
 // and risk score before it is taken.
 //
-// It is read-only. It logs in the way the site's own pages do and never
-// takes, views or renews a sock: taking a sock stays with Client (the
-// official API), for example GetSocks with the ip_real filter.
+// It logs in the way the site's own pages do. Everything is read-only
+// except Renew, which presses the "Renew session" button of one sock the
+// account already took. It never takes or views a sock: taking a sock stays
+// with Client (the official API), for example GetSocks with the ip_real
+// filter.
 //
 // The site protects these pages with a slider captcha. This client does not
 // solve it: when the site asks for one, calls fail with ErrWebCaptcha and
@@ -322,4 +324,80 @@ func (c *WebClient) List(ctx context.Context, f WebFilter) (*WebPage, error) {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Web24hSock is one row of the site's "Socks5 24H" page: a sock the account
+// took in the last 24 hours, with its gateway address and credentials.
+type Web24hSock struct {
+	// ID is the row id the Renew button sends back; kept exactly as the site
+	// wrote it (number or string).
+	ID      json.RawMessage `json:"id"`
+	Full    string          `json:"full_sock_encry"` // host:port:user:pass
+	IPReal  string          `json:"ip_real"`         // exit IP; the site may write it with dashes
+	ISP     string          `json:"sock_hostname"`
+	City    string          `json:"sock_city"`
+	State   string          `json:"sock_states"`
+	Country string          `json:"sock_country"`
+}
+
+// ExitIP returns the row's exit IP in dotted form ("" when it is not an IP).
+func (r Web24hSock) ExitIP() string {
+	ip := strings.TrimSpace(r.IPReal)
+	if strings.Count(ip, "-") == 3 {
+		ip = strings.ReplaceAll(ip, "-", ".")
+	}
+	return ip
+}
+
+// Sock converts the row to the form the API returns. ok is false when the
+// row carries no usable host:port:user:pass.
+func (r Web24hSock) Sock() (Sock, bool) {
+	p := strings.SplitN(strings.TrimSpace(r.Full), ":", 4)
+	if len(p) != 4 || p[0] == "" || p[2] == "" {
+		return Sock{}, false
+	}
+	if n, err := strconv.Atoi(p[1]); err != nil || n < 1 || n > 65535 {
+		return Sock{}, false
+	}
+	return Sock{
+		SockIP: p[0] + ":" + p[1], User: p[2], Pass: p[3],
+		IPReal: r.ExitIP(), ISP: r.ISP, City: r.City, State: r.State, Country: r.Country,
+	}, true
+}
+
+// List24h reads the socks taken in the last 24 hours. It costs no quota.
+func (c *WebClient) List24h(ctx context.Context) ([]Web24hSock, error) {
+	q, err := c.authQuery(url.Values{"all": {"1"}})
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Response []Web24hSock `json:"response"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/sock_list/sock24h", q, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Response, nil
+}
+
+// Renew presses "Renew session" for one row of List24h: the site looks for
+// a live session on the same exit IP and answers with a new gateway address
+// and credentials. It fails when that IP is no longer online. What a renewal
+// costs is decided by the site.
+func (c *WebClient) Renew(ctx context.Context, id json.RawMessage) (*Web24hSock, error) {
+	if c.token == "" {
+		return nil, ErrWebNotLoggedIn
+	}
+	if len(bytes.TrimSpace(id)) == 0 || string(bytes.TrimSpace(id)) == "null" {
+		return nil, fmt.Errorf("shopsocks5 web: the row has no id to renew")
+	}
+	var out struct {
+		Response Web24hSock `json:"response"`
+	}
+	err := c.do(ctx, http.MethodPost, "/sock_list/renew_sock", nil,
+		map[string]interface{}{"tracking_id": id, "_token": "", "authorization": c.token}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out.Response, nil
 }

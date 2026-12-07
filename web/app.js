@@ -1526,8 +1526,10 @@ function saRenderExample() {
   const ex = document.getElementById('saExample');
   if (!saLink(port, 'new')) { ex.textContent = 'Port không thuộc dải của nhóm.'; return; }
   ex.textContent = 'Đổi IP mới:   ' + saLink(port, 'new') + '\n' +
-    '   (thêm &country=US&state=California&city=... nếu khách được chọn vị trí)\n' +
+    '   (thêm &country=US&state=California&city=...&type=residential&level=low để chọn vị trí, loại IP, mức rủi ro)\n' +
     'Gọi lại IP cũ: ' + saLink(port, 'recall') + '\n' +
+    'Gia hạn IP đang dùng: ' + saLink(port, 'renew') + '\n' +
+    '   (thêm &ip=1.2.3.4 để gia hạn một IP nhóm đã dùng trong 24 giờ qua)\n' +
     'Xem IP đang dùng: ' + saLink(port, '');
 }
 
@@ -1575,6 +1577,7 @@ function saRenderKeys() {
     copyToClipboard('Key: ' + k.key + ' | Port: ' + k.ports + '\n' +
       'Doi IP moi:    ' + base + '/new?key=' + k.key + '\n' +
       'Goi lai IP cu: ' + base + '/recall?key=' + k.key + '&ip=IP_CAN_GOI_LAI\n' +
+      'Gia han IP:    ' + base + '/renew?key=' + k.key + '\n' +
       'Xem IP:        ' + base + '?key=' + k.key + '\n' +
       '(thay PORT bang so port can doi)');
     setMsg('saMsg', 'Đã copy link mẫu của key', false);
@@ -1630,6 +1633,10 @@ document.getElementById('saCopyNew').addEventListener('click', () => {
 document.getElementById('saCopyRecall').addEventListener('click', () => {
   const l = saLink(parseInt(document.getElementById('saPort').value, 10), 'recall');
   if (l) { copyToClipboard(l); setMsg('saMsg', 'Đã copy link gọi lại IP', false); }
+});
+document.getElementById('saCopyRenew').addEventListener('click', () => {
+  const l = saLink(parseInt(document.getElementById('saPort').value, 10), 'renew');
+  if (l) { copyToClipboard(l); setMsg('saMsg', 'Đã copy link gia hạn IP', false); }
 });
 document.getElementById('saCopyAll').addEventListener('click', () => {
   if (!saData || !saData.port_keys) return;

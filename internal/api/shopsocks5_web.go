@@ -111,9 +111,10 @@ func (w *ssWebState) claim(ip string) bool {
 	return true
 }
 
-// list reads one page, logging in when there is no session and once more
-// when the stored session is no longer accepted.
-func (w *ssWebState) list(ctx context.Context, c config.ShopSocks5Config, f shopsocks5.WebFilter) (*shopsocks5.WebPage, error) {
+// with runs call on the website session, logging in when there is none and
+// once more when the stored session is no longer accepted. It returns the
+// client the call succeeded on.
+func (w *ssWebState) with(ctx context.Context, c config.ShopSocks5Config, call func(cl *shopsocks5.WebClient) error) (*shopsocks5.WebClient, error) {
 	key := c.BaseURL + "|" + c.WebUser + "|" + c.WebPass + "|" + c.WebTOTP
 	w.mu.Lock()
 	if w.key != key {
@@ -141,12 +142,12 @@ func (w *ssWebState) list(ctx context.Context, c config.ShopSocks5Config, f shop
 			w.client = cl
 			w.mu.Unlock()
 		}
-		page, err := cl.List(ctx, f)
+		err := call(cl)
 		if err == nil {
 			w.mu.Lock()
 			w.lastOK, w.lastErr, w.fails = time.Now(), "", 0
 			w.mu.Unlock()
-			return page, nil
+			return cl, nil
 		}
 		if ctx.Err() != nil {
 			return nil, err
@@ -157,6 +158,27 @@ func (w *ssWebState) list(ctx context.Context, c config.ShopSocks5Config, f shop
 		}
 		cl = nil // the stored session probably expired: log in once more
 	}
+}
+
+// list reads one page of the sock list.
+func (w *ssWebState) list(ctx context.Context, c config.ShopSocks5Config, f shopsocks5.WebFilter) (*shopsocks5.WebPage, error) {
+	var page *shopsocks5.WebPage
+	_, err := w.with(ctx, c, func(cl *shopsocks5.WebClient) (e error) {
+		page, e = cl.List(ctx, f)
+		return e
+	})
+	return page, err
+}
+
+// list24h reads the socks taken in the last 24 hours and returns the
+// session it used, for a Renew that follows.
+func (w *ssWebState) list24h(ctx context.Context, c config.ShopSocks5Config) ([]shopsocks5.Web24hSock, *shopsocks5.WebClient, error) {
+	var rows []shopsocks5.Web24hSock
+	cl, err := w.with(ctx, c, func(cl *shopsocks5.WebClient) (e error) {
+		rows, e = cl.List24h(ctx)
+		return e
+	})
+	return rows, cl, err
 }
 
 // webRowMatches re-checks a list row against the filter, in case the site

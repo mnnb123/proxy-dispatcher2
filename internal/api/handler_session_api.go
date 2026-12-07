@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 //
 //	.../new     take a fresh sock from ShopSocks5 and put it on the port
 //	.../recall  put the proxy that used to have a given public IP back
+//	.../renew   ask ShopSocks5 for a new session on the same public IP
 //	(no verb)   show what the port currently serves
 //
 // Each port has its own key, HMAC(group secret, port), so a customer cannot
@@ -38,6 +40,7 @@ var (
 	pubPortLocks sync.Map // port -> *sync.Mutex, one change at a time per port
 	pubLastMu    sync.Mutex
 	pubLastNew   = map[int]time.Time{} // port -> last successful "new"
+	pubLastRenew = map[int]time.Time{} // port -> last successful "renew"
 )
 
 func portAPIKey(secret string, port int) string {
@@ -427,8 +430,8 @@ func (s *Server) handlePubPortNew(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Location may be chosen per request; type and risk level stay as the
-	// operator configured them.
+	// Location, IP type and risk level may be chosen per request; what the
+	// request leaves out stays as the operator configured it.
 	q := ssFetchReq{Qty: 1, Mode: "port", Port: port, Country: t.api.Country, State: t.api.State, City: t.api.City, SockType: t.api.SockType, Level: t.api.Level}
 	qs := r.URL.Query()
 	if v := qs.Get("country"); v != "" {
@@ -439,6 +442,12 @@ func (s *Server) handlePubPortNew(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := qs.Get("city"); v != "" {
 		q.City = v
+	}
+	if v := pubFirst(qs, "type", "sock_type"); v != "" {
+		q.SockType = v
+	}
+	if v := pubFirst(qs, "level", "risk"); v != "" {
+		q.Level = pubLevel(v)
 	}
 	if err := q.normalize(); err != nil {
 		pubFail(w, http.StatusBadRequest, err.Error())
@@ -505,6 +514,31 @@ func (s *Server) handlePubPortNew(w http.ResponseWriter, r *http.Request) {
 		"success": true, "port": port, "proxy": addr, "ip": entries[0].ExternalIP,
 		"country": sk.Country, "state": sk.State, "city": sk.City, "isp": sk.ISP, "sock_type": sk.SockType,
 	})
+}
+
+// pubFirst returns the first non-empty value among the named parameters.
+func pubFirst(qs url.Values, names ...string) string {
+	for _, n := range names {
+		if v := strings.TrimSpace(qs.Get(n)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// pubLevel accepts the provider's risk level by number (1-4) or by name.
+func pubLevel(v string) string {
+	switch strings.ToLower(strings.NewReplacer(" ", "", "_", "", "-", "").Replace(v)) {
+	case "low":
+		return "1"
+	case "medium":
+		return "2"
+	case "high":
+		return "3"
+	case "veryhigh":
+		return "4"
+	}
+	return v
 }
 
 // stashFetched keeps paid-for socks that could not be placed in the group's
