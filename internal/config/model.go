@@ -41,6 +41,9 @@ type ProxyEntry struct {
 // range unassigned.
 func (p *ProxyEntry) IsEmpty() bool { return p.Host == "" }
 
+// SourceNineHTTP is ProxyGroup.Source for groups fed by the 9HTTP gen link.
+const SourceNineHTTP = "9http"
+
 // ProxyGroup is a named bundle of proxies with a rotation mode.
 type ProxyGroup struct {
 	Name         string       `json:"name"`
@@ -50,6 +53,9 @@ type ProxyGroup struct {
 	// KeepHistory marks a "session" group: every replaced list is archived
 	// (with recorded public IPs) so it can be searched and re-attached.
 	KeepHistory bool `json:"keep_history,omitempty"`
+	// Source names the provider a session group takes fresh proxies from
+	// (customer API, auto-keep): "" is ShopSocks5, "9http" the 9HTTP gen link.
+	Source string `json:"source,omitempty"`
 	// Bypass lets a session group follow the bypass rules (direct /
 	// resource proxy, auto-bypass, budget "go direct") like any other group.
 	// Off by default: all traffic of a session group leaves through the
@@ -217,6 +223,24 @@ type ShopSocks5Config struct {
 	ExcludeURL string `json:"exclude_url,omitempty"`
 }
 
+// NineHTTPConfig holds the fields of the 9HTTP "gen" link, which returns a
+// proxy list for a group (see internal/api/handler_ninehttp.go). 9HTTP
+// authorises by the caller's IP: there is no key to store.
+type NineHTTPConfig struct {
+	// BaseURL is the link without its query; empty means the default.
+	BaseURL  string `json:"base_url,omitempty"`
+	PlanName string `json:"plan_name,omitempty"`
+	Geo      string `json:"geo,omitempty"`
+	TTL      string `json:"ttl,omitempty"`
+	Count    int    `json:"count,omitempty"`
+	// StartPort (10000-29999) is optional; 0 leaves it out of the link.
+	StartPort int `json:"start_port,omitempty"`
+	// ProxyType is how the returned proxies are used: "http" or "socks5".
+	ProxyType string `json:"proxy_type,omitempty"`
+	// Group is the group the list was last put into.
+	Group string `json:"group,omitempty"`
+}
+
 // OutputAccount is a user/password a client may present on an output port
 // (HTTP Proxy-Authorization or SOCKS5 username/password) when its IP is not
 // whitelisted.
@@ -322,6 +346,7 @@ type AppConfig struct {
 	SystemConfig SystemConfig  `json:"system_config"`
 
 	ShopSocks5 ShopSocks5Config `json:"shopsocks5,omitempty"`
+	NineHTTP   NineHTTPConfig   `json:"ninehttp,omitempty"`
 }
 
 // UserAccount is a web-panel user with RBAC + optional TOTP.

@@ -318,6 +318,8 @@ type pubTarget struct {
 	port  int
 	pos   int // index of the port inside the group's range
 	api   config.SessionAPIConfig
+	// source is the group's provider ("" = ShopSocks5).
+	source string
 }
 
 // pubResolve maps port+key to a session group. Every failure looks the
@@ -348,7 +350,7 @@ func (s *Server) pubResolve(port int, key string) (pubTarget, bool) {
 		if !okPort && !okMaster && !okShared {
 			return pubTarget{}, false
 		}
-		return pubTarget{group: g.Name, idx: idx, port: port, pos: port - m.PortStart, api: a}, true
+		return pubTarget{group: g.Name, idx: idx, port: port, pos: port - m.PortStart, api: a, source: g.Source}, true
 	}
 	return pubTarget{}, false
 }
@@ -453,6 +455,10 @@ func (s *Server) handlePubPortNew(w http.ResponseWriter, r *http.Request) {
 		pubFail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if t.source == config.SourceNineHTTP {
+		s.pubNewNineHTTP(w, r, t, key, q.Country)
+		return
+	}
 	cl, err := s.ssClient()
 	if err != nil {
 		pubFail(w, http.StatusServiceUnavailable, "provider is not configured")
@@ -513,6 +519,48 @@ func (s *Server) handlePubPortNew(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true, "port": port, "proxy": addr, "ip": entries[0].ExternalIP,
 		"country": sk.Country, "state": sk.State, "city": sk.City, "isp": sk.ISP, "sock_type": sk.SockType,
+	})
+}
+
+// pubNewNineHTTP is the "new IP" request for a group fed by 9HTTP: one
+// fresh, tested proxy from the gen link goes on the port. The caller holds
+// the port lock and has checked the key and the interval.
+func (s *Server) pubNewNineHTTP(w http.ResponseWriter, r *http.Request, t pubTarget, key, country string) {
+	port := t.port
+	ctx, cancel := context.WithTimeout(r.Context(), 150*time.Second)
+	defer cancel()
+	entries, _, _, err := s.nhTakeFor(ctx, t.group, 1, country, t.api.Unique, true)
+	if err != nil {
+		s.logger.Warn("session api: 9http error", "port", port, "error", err)
+		s.notifyProblem("pub", 30*time.Minute, fmt.Sprintf("API cho khach (port %d) khong lay duoc proxy 9HTTP: %s", port, err))
+		pubFail(w, http.StatusBadGateway, "provider error: "+strings.TrimPrefix(err.Error(), "9HTTP: "))
+		return
+	}
+	s.cfgMu.Lock()
+	t2, still := s.pubResolve(port, key)
+	if !still || t2.group != t.group {
+		s.stashFetched(t.group, entries[:1])
+		s.cfgMu.Unlock()
+		pubFail(w, http.StatusConflict, "port changed while the request was running")
+		return
+	}
+	_, status, err := s.placeAtPort(t2.idx, entries[0], port)
+	addr := s.pubProxyAddr(port)
+	if err != nil {
+		s.stashFetched(t.group, entries[:1])
+	}
+	s.cfgMu.Unlock()
+	if err != nil {
+		s.logger.Warn("session api: could not place proxy", "port", port, "error", err)
+		pubFail(w, status, "could not apply the new proxy")
+		return
+	}
+	pubLastMu.Lock()
+	pubLastNew[port] = time.Now()
+	pubLastMu.Unlock()
+	s.logger.Info("session api: new IP", "group", t.group, "port", port, "ip", entries[0].ExternalIP, "source", "9http")
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true, "port": port, "proxy": addr, "ip": entries[0].ExternalIP, "country": entries[0].Country,
 	})
 }
 

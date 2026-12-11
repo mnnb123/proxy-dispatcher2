@@ -34,6 +34,9 @@
       <a class="nav-item" data-tab="tab-session">
         <span class="nav-icon">&#8635;</span> Proxy phiên
       </a>
+      <a class="nav-item" data-tab="tab-9http">
+        <span class="nav-icon">&#9733;</span> 9HTTP Proxy
+      </a>
       <a class="nav-item" data-tab="tab-portmap">
         <span class="nav-icon">&#8614;</span> Port Map
       </a>
@@ -204,7 +207,8 @@
   <main id="tab-session" class="tab-content" style="display:none">
     <div class="grid">
       <section class="card" style="grid-column:1/3">
-        <h2>Proxy phiên</h2>
+        <h2 id="sessTitle">Proxy phiên</h2>
+        <p class="text-muted text-sm nh-only" style="margin-bottom:8px;display:none">Nhóm phiên lấy proxy từ link gen của 9HTTP thay cho ShopSocks5; mọi chức năng còn lại giống tab Proxy phiên.</p>
         <p class="text-muted text-sm" style="margin-bottom:12px">Dành cho nhóm dùng list xoay vòng. Mỗi lần thay list, list cũ được lưu lại kèm port và IP public đã ghi nhận, để sau này tìm theo IP và gắn lại đúng proxy đó. Các nhóm khác trong tab Groups không bị ảnh hưởng.</p>
         <div class="row">
           <div class="col">
@@ -251,7 +255,44 @@
         </div>
       </section>
 
-      <section class="card" style="grid-column:1/3">
+      <section class="card nh-only" style="grid-column:1/3;display:none">
+        <h2>Lấy proxy từ 9HTTP</h2>
+        <p class="text-muted text-sm" style="margin-bottom:12px">9HTTP xác thực theo IP gọi link, nên IP của VPS này phải nằm trong whitelist bên 9HTTP. Cài đặt link ở đây cũng là nguồn cho "Tự giữ port luôn sống" và "API cho khách" của các nhóm 9HTTP: khi đó mỗi lần chỉ lấy đúng số proxy cần và không gửi startport, để 9HTTP cấp port mới (IP mới). Nên nhập ttl: không có ttl thì proxy 9HTTP đổi IP ở mỗi request, port không giữ được một IP (API cho khách và tự giữ port tự dùng ttl=30 nếu ô ttl để trống).</p>
+        <div class="row">
+          <div class="col"><label for="nhPaste">Dán link "Proxy Command" để điền nhanh các ô bên dưới (tùy chọn)</label><input type="text" id="nhPaste" placeholder="https://global.9http.com/gen?plan_name=data&amp;format=txt&amp;count=1&amp;split=rn" spellcheck="false"></div>
+          <div class="col" style="display:flex;align-items:flex-end;max-width:160px"><button class="btn" id="nhPasteBtn">Điền từ link</button></div>
+        </div>
+        <div class="row">
+          <div class="col"><label for="nhBase">Link gốc</label><input type="text" id="nhBase" placeholder="https://global.9http.com/gen" spellcheck="false"></div>
+          <div class="col" style="max-width:160px"><label for="nhPlan">plan_name</label><input type="text" id="nhPlan" placeholder="data"></div>
+          <div class="col" style="max-width:160px"><label for="nhType">Loại proxy</label>
+            <select id="nhType"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="col"><label for="nhGeo">geo (nước, ví dụ US; bỏ trống = không gửi)</label><input type="text" id="nhGeo" placeholder="US"></div>
+          <div class="col"><label for="nhTtl">ttl (thời gian giữ IP; bỏ trống = IP đổi mỗi request)</label><input type="text" id="nhTtl"></div>
+          <div class="col"><label for="nhCount">count (số proxy)</label><input type="number" id="nhCount" value="1" min="1" max="2000"></div>
+          <div class="col"><label for="nhStartPort">startport (10000-29999; bỏ trống = 9HTTP tự cấp port mới)</label><input type="number" id="nhStartPort" min="10000" max="29999"></div>
+        </div>
+        <label>Link sẽ gọi</label>
+        <pre id="nhLink" class="text-sm" style="white-space:pre-wrap;word-break:break-all;margin:4px 0 0"></pre>
+        <div class="toggle-row">
+          <label class="toggle-label" for="nhUnique">Không lấy IP trùng: bỏ proxy có IP nhóm này đã từng có và lấy bù (tối đa 3 lần gọi link). Proxy chết khi kiểm tra cũng bị bỏ.</label>
+          <input type="checkbox" id="nhUnique" checked>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn btn-primary" id="nhAppendBtn">Lấy &amp; thêm vào port trống</button>
+          <button class="btn" id="nhReplaceBtn">Lấy &amp; thay cả list (list cũ vào lịch sử)</button>
+          <button class="btn" id="nhSaveBtn">Lưu cài đặt link</button>
+          <button class="btn" id="nhTestBtn">Thử link (chỉ xem, không đổi gì)</button>
+          <button class="btn" id="nhCopyLinkBtn">Copy link</button>
+        </div>
+        <div id="nhMsg" class="msg"></div>
+        <div id="nhResult" style="margin-top:8px"></div>
+      </section>
+
+      <section class="card ss-only" style="grid-column:1/3">
         <h2>Lấy sock từ ShopSocks5</h2>
         <div id="ssAccount" class="text-muted text-sm" style="margin-bottom:8px"></div>
         <div class="row">
@@ -329,7 +370,7 @@
 
       <section class="card" style="grid-column:1/3">
         <h2>Tự giữ port luôn sống <span id="akState" class="text-muted text-sm"></span></h2>
-        <p class="text-muted text-sm">Hệ thống kiểm tra liên tục các port đầu tiên của nhóm. Port trống, hoặc port có sock chết đủ số lần liên tiếp, được lấy sock mới từ ShopSocks5 thay vào (sock chết vào lịch sử). Mỗi sock mới trừ 1 lượt.</p>
+        <p class="text-muted text-sm">Hệ thống kiểm tra liên tục các port đầu tiên của nhóm. Port trống, hoặc port có sock chết đủ số lần liên tiếp, được lấy proxy mới từ <span class="provName">ShopSocks5</span> thay vào (proxy chết vào lịch sử).<span class="ss-only"> Mỗi sock mới trừ 1 lượt.</span></p>
         <div class="toggle-row">
           <label class="toggle-label" for="akEnabled">Bật cho nhóm này</label>
           <input type="checkbox" id="akEnabled">
@@ -350,13 +391,13 @@
           <div class="col"><label for="akPorts">Port cần giữ (bỏ trống = các port đầu nhóm)</label><input type="text" id="akPorts" placeholder="40010-40039,40050"></div>
           <div class="col"><label for="akCheck">Kiểm tra mỗi (giây)</label><input type="number" id="akCheck" min="30" value="60"></div>
           <div class="col"><label for="akDead">Thay sau số lần chết liên tiếp</label><input type="number" id="akDead" min="1" max="10" value="2"></div>
-          <div class="col"><label for="akMax">Tối đa sock lấy mỗi ngày</label><input type="number" id="akMax" min="1" value="200"></div>
+          <div class="col"><label for="akMax">Tối đa proxy lấy mỗi ngày</label><input type="number" id="akMax" min="1" value="200"></div>
         </div>
         <div class="row">
           <div class="col" style="max-width:110px"><label for="akCountry">Nước (mã)</label><input type="text" id="akCountry" placeholder="US" maxlength="2"></div>
-          <div class="col"><label for="akStateIn">Bang</label><input type="text" id="akStateIn"></div>
-          <div class="col"><label for="akCity">Thành phố</label><input type="text" id="akCity"></div>
-          <div class="col"><label for="akType">Loại IP</label>
+          <div class="col ss-only"><label for="akStateIn">Bang</label><input type="text" id="akStateIn"></div>
+          <div class="col ss-only"><label for="akCity">Thành phố</label><input type="text" id="akCity"></div>
+          <div class="col ss-only"><label for="akType">Loại IP</label>
             <select id="akType">
               <option value="residential">Residential</option>
               <option value="cellular">Cellular</option>
@@ -365,7 +406,7 @@
               <option value="">Tất cả</option>
             </select>
           </div>
-          <div class="col"><label for="akLevel">Mức rủi ro</label>
+          <div class="col ss-only"><label for="akLevel">Mức rủi ro</label>
             <select id="akLevel">
               <option value="1">Low</option>
               <option value="2">Medium</option>
@@ -387,20 +428,20 @@
 
       <section class="card" style="grid-column:1/3">
         <h2>API cho khách: tự đổi IP theo port</h2>
-        <p class="text-muted text-sm">Khách gọi link để lấy IP mới cho port của mình (lấy sock mới từ ShopSocks5, tốn 1 lượt) hoặc gọi lại một IP đã dùng. Mỗi port có key riêng nên khách không đụng được port khác.</p>
+        <p class="text-muted text-sm">Khách gọi link để lấy IP mới cho port của mình (lấy proxy mới từ <span class="provName">ShopSocks5</span><span class="ss-only">, tốn 1 lượt</span>) hoặc gọi lại một IP đã dùng. Mỗi port có key riêng nên khách không đụng được port khác.</p>
         <div class="toggle-row">
           <label class="toggle-label" for="saEnabled">Bật API cho nhóm này</label>
           <input type="checkbox" id="saEnabled">
         </div>
         <div class="toggle-row">
-          <label class="toggle-label" for="saUnique">IP mới không trùng IP nhóm đã từng có (IP trùng bị bỏ và lấy bù, vẫn trừ lượt)</label>
+          <label class="toggle-label" for="saUnique">IP mới không trùng IP nhóm đã từng có (IP trùng bị bỏ và lấy bù<span class="ss-only">, vẫn trừ lượt</span>)</label>
           <input type="checkbox" id="saUnique">
         </div>
         <div class="row">
           <div class="col" style="max-width:110px"><label for="saCountry">Nước (mã)</label><input type="text" id="saCountry" placeholder="US" maxlength="2"></div>
-          <div class="col"><label for="saState">Bang</label><input type="text" id="saState"></div>
-          <div class="col"><label for="saCity">Thành phố</label><input type="text" id="saCity"></div>
-          <div class="col"><label for="saType">Loại IP</label>
+          <div class="col ss-only"><label for="saState">Bang</label><input type="text" id="saState"></div>
+          <div class="col ss-only"><label for="saCity">Thành phố</label><input type="text" id="saCity"></div>
+          <div class="col ss-only"><label for="saType">Loại IP</label>
             <select id="saType">
               <option value="residential">Residential</option>
               <option value="cellular">Cellular</option>
@@ -409,7 +450,7 @@
               <option value="">Tất cả</option>
             </select>
           </div>
-          <div class="col"><label for="saLevel">Mức rủi ro</label>
+          <div class="col ss-only"><label for="saLevel">Mức rủi ro</label>
             <select id="saLevel">
               <option value="1">Low</option>
               <option value="2">Medium</option>
@@ -431,7 +472,7 @@
             <div class="col" style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap">
               <button class="btn" id="saCopyNew">Copy link đổi IP mới</button>
               <button class="btn" id="saCopyRecall">Copy link gọi lại IP</button>
-              <button class="btn" id="saCopyRenew">Copy link gia hạn IP</button>
+              <button class="btn ss-only" id="saCopyRenew">Copy link gia hạn IP</button>
               <button class="btn" id="saCopyAll">Copy link của mọi port</button>
             </div>
           </div>

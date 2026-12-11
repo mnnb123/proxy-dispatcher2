@@ -305,43 +305,63 @@ func (s *Server) akRunGroup(ctx context.Context, name string) error {
 	}
 	n := min(len(need), left)
 
-	cl, err := s.ssClient()
-	if err != nil {
-		return err
-	}
-	ssFetchMu.Lock()
-	defer ssFetchMu.Unlock()
 	fctx, cancel := context.WithTimeout(ctx, 150*time.Second)
 	defer cancel()
-	// Auto-keep only avoids IPs the group holds right now: checking the whole
-	// history made a third of the paid socks duplicates (each still costs a
-	// sock from the daily quota) once the history grew to thousands of IPs.
-	known, err := s.ssKnown(fctx, name, ak.Unique, false)
-	if err != nil {
-		return err
-	}
-	socks, spent, dups, err := s.fetchSocks(fctx, cl, n, map[string]string{
-		"country": ak.Country, "state": ak.State, "city": ak.City, "sock_type": ak.SockType, "level": ak.Level,
-	}, known)
-	if spent > 0 {
-		akMu.Lock()
-		s.akGet(name).Spent += spent
-		s.akSave()
-		akMu.Unlock()
-	}
-	if err != nil {
-		return err
-	}
-	entries := socksToEntries(socks)
-	if len(entries) == 0 {
-		if dups > 0 {
-			return fmt.Errorf("ShopSocks5 chi tra ve IP trung / IP loai tru (%d sock, da tru %d luot)", dups, spent)
+	provider := "ShopSocks5"
+	var entries []config.ProxyEntry
+	var spent, dups int
+	if g.Source == config.SourceNineHTTP {
+		provider = "9HTTP"
+		var err error
+		entries, spent, dups, err = s.nhTakeFor(fctx, name, n, ak.Country, ak.Unique, false)
+		if spent > 0 {
+			akMu.Lock()
+			s.akGet(name).Spent += spent
+			s.akSave()
+			akMu.Unlock()
 		}
-		return fmt.Errorf("ShopSocks5 khong tra ve sock nao phu hop bo loc")
+		if err != nil {
+			return err
+		}
+	} else {
+		cl, err := s.ssClient()
+		if err != nil {
+			return err
+		}
+		ssFetchMu.Lock()
+		defer ssFetchMu.Unlock()
+		// Auto-keep only avoids IPs the group holds right now: checking the whole
+		// history made a third of the paid socks duplicates (each still costs a
+		// sock from the daily quota) once the history grew to thousands of IPs.
+		known, err := s.ssKnown(fctx, name, ak.Unique, false)
+		if err != nil {
+			return err
+		}
+		socks, sp, du, err := s.fetchSocks(fctx, cl, n, map[string]string{
+			"country": ak.Country, "state": ak.State, "city": ak.City, "sock_type": ak.SockType, "level": ak.Level,
+		}, known)
+		spent, dups = sp, du
+		if spent > 0 {
+			akMu.Lock()
+			s.akGet(name).Spent += spent
+			s.akSave()
+			akMu.Unlock()
+		}
+		if err != nil {
+			return err
+		}
+		entries = socksToEntries(socks)
+		if len(entries) == 0 {
+			if dups > 0 {
+				return fmt.Errorf("ShopSocks5 chi tra ve IP trung / IP loai tru (%d sock, da tru %d luot)", dups, spent)
+			}
+			return fmt.Errorf("ShopSocks5 khong tra ve sock nao phu hop bo loc")
+		}
 	}
 
 	// Place them. A port that changed while we were fetching (customer API,
 	// manual edit) is left alone.
+	var err error
 	s.cfgMu.Lock()
 	at := map[int]config.ProxyEntry{}
 	idx = s.findGroup(name)
@@ -397,7 +417,7 @@ func (s *Server) akRunGroup(ctx context.Context, name string) error {
 	akMu.Unlock()
 	s.logger.Info("auto-keep: refilled", "group", name, "placed", len(at), "replaced_dead", replaced, "spent", spent, "duplicates", dups)
 	if len(at) < len(need) && len(entries) < n {
-		return fmt.Errorf("can %d sock nhung ShopSocks5 chi tra ve %d", n, len(entries))
+		return fmt.Errorf("can %d sock nhung %s chi tra ve %d", n, provider, len(entries))
 	}
 	return nil
 }
@@ -534,7 +554,7 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "gioi han sock/ngay phai tu 1 den 5000")
 		return
 	}
-	if c.Enabled && (s.cfg.ShopSocks5.UserName == "" || s.cfg.ShopSocks5.APIToken == "") {
+	if c.Enabled && g.Source != config.SourceNineHTTP && (s.cfg.ShopSocks5.UserName == "" || s.cfg.ShopSocks5.APIToken == "") {
 		respondError(w, http.StatusBadRequest, "chua nhap tai khoan ShopSocks5")
 		return
 	}

@@ -107,7 +107,8 @@ function initSidebar() {
       document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
       item.classList.add('active');
-      const tab = document.getElementById(item.dataset.tab);
+      // "9HTTP Proxy" is the session tab with 9HTTP as the proxy provider.
+      const tab = document.getElementById(item.dataset.tab === 'tab-9http' ? 'tab-session' : item.dataset.tab);
       if (tab) tab.style.display = 'block';
       // Close sidebar on mobile
       sidebar.classList.remove('open');
@@ -129,7 +130,8 @@ function initSidebar() {
         dashInterval = setInterval(loadHealthStatus, 10000);
       } else if (t === 'tab-groups') {
         loadGroups(); loadImportSources(); loadHealthConfig(); loadRetryConfig();
-      } else if (t === 'tab-session') {
+      } else if (t === 'tab-session' || t === 'tab-9http') {
+        sessSetMode(t === 'tab-9http' ? 'nh' : 'ss');
         loadSessionTab();
         sessInterval = setInterval(sessLiveRefresh, 10000);
       } else if (t === 'tab-portmap') {
@@ -1260,9 +1262,166 @@ async function deleteGroup(name) {
   loadGroups();
 }
 
+// ── 9HTTP (nguồn proxy cho nhóm phiên ở tab 9HTTP Proxy) ───
+const NH_BASE = 'https://global.9http.com/gen';
+let nhLoaded = false;
+
+function nhParams() {
+  return {
+    base_url: document.getElementById('nhBase').value.trim(),
+    plan_name: document.getElementById('nhPlan').value.trim(),
+    geo: document.getElementById('nhGeo').value.trim(),
+    ttl: document.getElementById('nhTtl').value.trim(),
+    count: parseInt(document.getElementById('nhCount').value, 10) || 1,
+    start_port: parseInt(document.getElementById('nhStartPort').value, 10) || 0,
+    proxy_type: document.getElementById('nhType').value,
+  };
+}
+
+function nhFill(c) {
+  document.getElementById('nhBase').value = c.base_url || NH_BASE;
+  document.getElementById('nhPlan').value = c.plan_name || 'data';
+  document.getElementById('nhGeo').value = c.geo || '';
+  document.getElementById('nhTtl').value = c.ttl || '';
+  document.getElementById('nhCount').value = c.count || 1;
+  document.getElementById('nhStartPort').value = c.start_port || '';
+  document.getElementById('nhType').value = c.proxy_type === 'socks5' ? 'socks5' : 'http';
+  nhRenderLink();
+}
+
+// Same parameter order as the server builds (and as 9HTTP documents).
+function nhLink() {
+  const p = nhParams();
+  let u = (p.base_url || NH_BASE).split('?')[0] + '?plan_name=' + encodeURIComponent(p.plan_name || 'data');
+  if (p.geo) u += '&geo=' + encodeURIComponent(p.geo);
+  if (p.ttl) u += '&ttl=' + encodeURIComponent(p.ttl);
+  u += '&format=txt';
+  if (p.start_port) u += '&startport=' + p.start_port;
+  return u + '&count=' + p.count + '&split=rn';
+}
+
+function nhRenderLink() { document.getElementById('nhLink').textContent = nhLink(); }
+
+function nhRowsTable(rows, withPort) {
+  let html = '<div style="max-height:300px;overflow:auto"><table class="mini-table"><tr>' + (withPort ? '<th>Port output</th>' : '<th>#</th>') + '<th>Proxy 9HTTP</th><th>IP public</th><th>Loại</th></tr>';
+  rows.forEach((p, i) => {
+    html += '<tr><td>' + (withPort ? p.output_port : i + 1) + '</td><td>' + escH(p.proxy) + (p.user ? ' <span class="text-muted">(' + escH(p.user) + ')</span>' : '') + '</td><td>' +
+      (p.external_ip ? escH(p.external_ip) : '<span class="text-muted">—</span>') + '</td><td>' + escH(p.type) + '</td></tr>';
+  });
+  return html + '</table></div>';
+}
+
+// The link fields are loaded once: reopening the tab keeps what was typed.
+async function nhLoadConfig() {
+  if (nhLoaded) return;
+  const c = await apiCall('GET', '/api/config/9http');
+  if (!c.ok) return;
+  nhLoaded = true;
+  nhFill(c.data.config || {});
+}
+
+async function nhFetch(mode) {
+  const name = sessName();
+  if (!name) { setMsg('nhMsg', 'Chưa có nhóm phiên 9HTTP. Bấm "+ Nhóm phiên mới" để tạo.', true); return; }
+  const body = nhParams();
+  body.mode = mode;
+  body.unique = document.getElementById('nhUnique').checked;
+  if (mode === 'replace') {
+    const count = (sessCur && sessCur.proxies || []).length;
+    if (!confirm('Lấy ' + body.count + ' proxy từ 9HTTP và THAY ' + count + ' proxy hiện tại của nhóm ' + name + '? List cũ được lưu vào lịch sử.')) return;
+  }
+  const btns = ['nhAppendBtn', 'nhReplaceBtn'].map(id => document.getElementById(id));
+  btns.forEach(b => { b.disabled = true; });
+  setMsg('nhMsg', 'Đang gọi 9HTTP và kiểm tra proxy…', false);
+  const r = await apiCall('POST', '/api/groups/' + encodeURIComponent(name) + '/9http', body);
+  btns.forEach(b => { b.disabled = false; });
+  if (!r.ok) { setMsg('nhMsg', r.data.error || 'Thất bại', true); return; }
+  let msg = (mode === 'replace' ? 'Đã thay list của nhóm ' + name + ' bằng ' : 'Đã thêm vào nhóm ' + name + ' ') + r.data.count + ' proxy';
+  const dropped = [];
+  if (r.data.dead) dropped.push(r.data.dead + ' proxy chết');
+  if (r.data.duplicates) dropped.push(r.data.duplicates + ' proxy trùng IP cũ / IP loại trừ');
+  if (r.data.skipped) dropped.push(r.data.skipped + ' proxy nhóm đã có');
+  if (dropped.length) msg += ', bỏ ' + dropped.join(', ');
+  if (r.data.count < r.data.requested) msg += ' — thiếu ' + (r.data.requested - r.data.count) + ' so với yêu cầu';
+  setMsg('nhMsg', msg, false);
+  document.getElementById('nhResult').innerHTML = nhRowsTable(r.data.proxies || [], true);
+  await loadSessionTab();
+}
+
+['nhBase', 'nhPlan', 'nhGeo', 'nhTtl', 'nhCount', 'nhStartPort'].forEach(id => {
+  document.getElementById(id).addEventListener('input', nhRenderLink);
+});
+document.getElementById('nhAppendBtn').addEventListener('click', () => nhFetch('append'));
+document.getElementById('nhReplaceBtn').addEventListener('click', () => nhFetch('replace'));
+
+document.getElementById('nhPasteBtn').addEventListener('click', () => {
+  let u;
+  try { u = new URL(document.getElementById('nhPaste').value.trim()); }
+  catch (e) { setMsg('nhMsg', 'Link không hợp lệ', true); return; }
+  const q = u.searchParams;
+  nhFill({
+    base_url: u.origin + u.pathname,
+    plan_name: q.get('plan_name') || 'data',
+    geo: q.get('geo') || '',
+    ttl: q.get('ttl') || '',
+    count: parseInt(q.get('count'), 10) || 1,
+    start_port: parseInt(q.get('startport'), 10) || 0,
+    proxy_type: document.getElementById('nhType').value,
+  });
+  setMsg('nhMsg', 'Đã điền từ link (chưa lưu)', false);
+});
+
+document.getElementById('nhSaveBtn').addEventListener('click', async () => {
+  const body = nhParams();
+  body.group = sessName();
+  const r = await apiCall('POST', '/api/config/9http', body);
+  if (!r.ok) { setMsg('nhMsg', r.data.error || 'Thất bại', true); return; }
+  nhFill(r.data.config || {});
+  setMsg('nhMsg', 'Đã lưu cài đặt link 9HTTP', false);
+});
+
+document.getElementById('nhTestBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('nhTestBtn');
+  const box = document.getElementById('nhResult');
+  btn.disabled = true;
+  setMsg('nhMsg', 'Đang gọi 9HTTP…', false);
+  const r = await apiCall('POST', '/api/config/9http/test', nhParams());
+  btn.disabled = false;
+  if (!r.ok) { box.innerHTML = ''; setMsg('nhMsg', r.data.error || 'Thất bại', true); return; }
+  setMsg('nhMsg', '9HTTP trả về ' + r.data.count + ' proxy (chưa đưa vào nhóm nào)', false);
+  box.innerHTML = nhRowsTable(r.data.proxies || [], false);
+});
+
+document.getElementById('nhCopyLinkBtn').addEventListener('click', async () => {
+  try { await copyToClipboard(nhLink()); setMsg('nhMsg', 'Đã copy link', false); }
+  catch (e) { setMsg('nhMsg', 'Copy thất bại', true); }
+});
+
 // ── Session proxies (groups with list history) ─────────────
 let sessGroups = [];
 let sessCur = null; // { name, port_start, port_end, proxies: [...] }
+// The tab serves two providers: 'ss' = ShopSocks5 (Proxy phiên), 'nh' = 9HTTP.
+// Each mode lists only the session groups of its provider.
+let sessMode = 'ss';
+
+function sessProvider() { return sessMode === 'nh' ? '9HTTP' : 'ShopSocks5'; }
+
+function sessSetMode(mode) {
+  const changed = mode !== sessMode;
+  sessMode = mode;
+  document.querySelectorAll('#tab-session .ss-only').forEach(el => { el.style.display = mode === 'ss' ? '' : 'none'; });
+  document.querySelectorAll('#tab-session .nh-only').forEach(el => { el.style.display = mode === 'nh' ? '' : 'none'; });
+  document.querySelectorAll('#tab-session .provName').forEach(el => { el.textContent = sessProvider(); });
+  document.getElementById('sessTitle').textContent = mode === 'nh' ? '9HTTP Proxy' : 'Proxy phiên';
+  if (!changed) return;
+  // Another provider, another set of groups: drop what the old one showed.
+  sessCur = null;
+  document.getElementById('sessGroup').innerHTML = '';
+  document.getElementById('sessInfo').textContent = '';
+  document.getElementById('sessNewBox').style.display = 'none';
+  ['sessCurrent', 'sessHistory', 'sessSnapshot', 'sessSearchResult', 'sessIps', 'akPortsLive', 'ssResult', 'nhResult'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+  ['sessCurCount', 'sessIpsCount', 'akStatus', 'akState'].forEach(id => { document.getElementById(id).textContent = ''; });
+}
 
 function sessName() { return document.getElementById('sessGroup').value; }
 
@@ -1457,7 +1616,7 @@ async function akLoad(statusOnly) {
   if (!c.enabled) { stBox.textContent = ''; akSpent = -1; akRenderPorts(); return; }
   let t = 'Port ' + (c.ports || (first + '–' + (first + c.target - 1))) + ' (' + c.target + ' port): ' + st.alive + ' sống, ' + st.dead + ' chết, ' + st.empty + ' trống' +
     (st.running ? ' (đang kiểm tra…)' : '') + '\n' +
-    'Hôm nay: đã lấy ' + st.spent_today + '/' + c.max_per_day + ' sock, trong đó thay ' + st.replaced_today + ' sock chết' +
+    'Hôm nay: đã lấy ' + st.spent_today + '/' + c.max_per_day + ' proxy, trong đó thay ' + st.replaced_today + ' proxy chết' +
     (st.last_run ? ' · kiểm tra gần nhất ' + fmtTime(st.last_run) : ' · chưa kiểm tra lần nào');
   if (st.last_error) t += '\nLỗi gần nhất (' + fmtTime(st.last_error_at) + '): ' + st.last_error;
   stBox.textContent = t;
@@ -1503,7 +1662,7 @@ document.getElementById('akSaveBtn').addEventListener('click', async () => {
     level: document.getElementById('akLevel').value,
   };
   if (body.enabled && !confirm('Bật tự giữ ' + (body.ports ? 'các port ' + body.ports : body.target + ' port đầu') + ' luôn sống cho nhóm ' + name + '?\n' +
-    'Port trống và port chết sẽ tự lấy sock mới từ ShopSocks5, tối đa ' + body.max_per_day + ' lượt mỗi ngày.')) return;
+    'Port trống và port chết sẽ tự lấy proxy mới từ ' + sessProvider() + ', tối đa ' + body.max_per_day + ' proxy mỗi ngày.')) return;
   const r = await apiCall('POST', '/api/groups/' + encodeURIComponent(name) + '/auto-keep', body);
   if (!r.ok) { setMsg('akMsg', r.data.error || 'Thất bại', true); return; }
   setMsg('akMsg', body.enabled ? 'Đã bật. Lần kiểm tra đầu chạy trong vài giây.' : 'Đã lưu (đang tắt)', false);
@@ -1525,6 +1684,13 @@ function saRenderExample() {
   const port = parseInt(document.getElementById('saPort').value, 10);
   const ex = document.getElementById('saExample');
   if (!saLink(port, 'new')) { ex.textContent = 'Port không thuộc dải của nhóm.'; return; }
+  if (sessMode === 'nh') {
+    ex.textContent = 'Đổi IP mới:   ' + saLink(port, 'new') + '\n' +
+      '   (thêm &country=US để chọn nước)\n' +
+      'Gọi lại IP cũ: ' + saLink(port, 'recall') + '\n' +
+      'Xem IP đang dùng: ' + saLink(port, '');
+    return;
+  }
   ex.textContent = 'Đổi IP mới:   ' + saLink(port, 'new') + '\n' +
     '   (thêm &country=US&state=California&city=...&type=residential&level=low để chọn vị trí, loại IP, mức rủi ro)\n' +
     'Gọi lại IP cũ: ' + saLink(port, 'recall') + '\n' +
@@ -1577,7 +1743,7 @@ function saRenderKeys() {
     copyToClipboard('Key: ' + k.key + ' | Port: ' + k.ports + '\n' +
       'Doi IP moi:    ' + base + '/new?key=' + k.key + '\n' +
       'Goi lai IP cu: ' + base + '/recall?key=' + k.key + '&ip=IP_CAN_GOI_LAI\n' +
-      'Gia han IP:    ' + base + '/renew?key=' + k.key + '\n' +
+      (sessMode === 'nh' ? '' : 'Gia han IP:    ' + base + '/renew?key=' + k.key + '\n') +
       'Xem IP:        ' + base + '?key=' + k.key + '\n' +
       '(thay PORT bang so port can doi)');
     setMsg('saMsg', 'Đã copy link mẫu của key', false);
@@ -1646,11 +1812,12 @@ document.getElementById('saCopyAll').addEventListener('click', () => {
 });
 
 async function loadSessionTab() {
-  ssLoadAccount();
+  if (sessMode === 'nh') nhLoadConfig(); else ssLoadAccount();
+  const mode = sessMode;
   const r = await apiCall('GET', '/api/groups');
-  if (!r.ok) return;
+  if (!r.ok || mode !== sessMode) return;
   const all = r.data.groups || [];
-  sessGroups = all.filter(g => g.keep_history);
+  sessGroups = all.filter(g => g.keep_history && (g.source === '9http') === (sessMode === 'nh'));
   const sel = document.getElementById('sessGroup');
   const prev = sel.value;
   sel.innerHTML = sessGroups.map(g => '<option value="' + escH(g.name) + '">' + escH(g.name) + '</option>').join('');
@@ -1659,7 +1826,7 @@ async function loadSessionTab() {
   document.getElementById('sessEnableSel').innerHTML = others.map(g => '<option value="' + escH(g.name) + '">' + escH(g.name) + '</option>').join('');
   if (!sessGroups.length) {
     sessCur = null;
-    document.getElementById('sessInfo').textContent = 'Chưa có nhóm phiên nào. Bấm "+ Nhóm phiên mới" để tạo, hoặc bật lịch sử cho một nhóm có sẵn.';
+    document.getElementById('sessInfo').textContent = 'Chưa có nhóm phiên ' + (sessMode === 'nh' ? '9HTTP ' : '') + 'nào. Bấm "+ Nhóm phiên mới" để tạo, hoặc bật lịch sử cho một nhóm có sẵn.';
     document.getElementById('sessNewBox').style.display = '';
     ['sessCurrent', 'sessHistory', 'sessSnapshot', 'sessSearchResult'].forEach(id => { document.getElementById(id).innerHTML = ''; });
     document.getElementById('sessCurCount').textContent = '';
@@ -1955,7 +2122,7 @@ document.getElementById('sessNewBtn').addEventListener('click', async () => {
   const ps = parseInt(document.getElementById('sessNewStart').value, 10) || 0;
   const pe = parseInt(document.getElementById('sessNewEnd').value, 10) || 0;
   if (!name || !ps || !pe) { setMsg('sessMsg', 'Cần tên nhóm, port bắt đầu và port kết thúc', true); return; }
-  const r = await apiCall('POST', '/api/groups', { name, port_start: ps, port_end: pe, raw_text: '', keep_history: true });
+  const r = await apiCall('POST', '/api/groups', { name, port_start: ps, port_end: pe, raw_text: '', keep_history: true, source: sessMode === 'nh' ? '9http' : '' });
   if (!r.ok) { setMsg('sessMsg', r.data.error || 'Tạo thất bại', true); return; }
   setMsg('sessMsg', 'Đã tạo nhóm phiên ' + name, false);
   document.getElementById('sessNewBox').style.display = 'none';
@@ -1967,7 +2134,7 @@ document.getElementById('sessNewBtn').addEventListener('click', async () => {
 document.getElementById('sessEnableBtn').addEventListener('click', async () => {
   const name = document.getElementById('sessEnableSel').value;
   if (!name) { setMsg('sessMsg', 'Không còn nhóm nào để bật', true); return; }
-  const r = await apiCall('PUT', '/api/groups/' + encodeURIComponent(name), { keep_history: true });
+  const r = await apiCall('PUT', '/api/groups/' + encodeURIComponent(name), { keep_history: true, source: sessMode === 'nh' ? '9http' : '' });
   if (!r.ok) { setMsg('sessMsg', r.data.error || 'Thất bại', true); return; }
   setMsg('sessMsg', 'Đã bật lịch sử cho nhóm ' + name, false);
   document.getElementById('sessNewBox').style.display = 'none';

@@ -60,6 +60,11 @@ func (s *Server) handlePubPortRenew(w http.ResponseWriter, r *http.Request) {
 		pubFail(w, http.StatusBadRequest, "ip must be an IP address, e.g. ?ip=1.2.3.4")
 		return
 	}
+	if t.source == config.SourceNineHTTP {
+		s.cfgMu.RUnlock()
+		pubFail(w, http.StatusBadRequest, "renew is not available for this port; request a new IP or recall an old one")
+		return
+	}
 	c := s.cfg.ShopSocks5
 	g := s.cfg.ProxyGroups[t.idx]
 	var cur config.ProxyEntry

@@ -238,6 +238,10 @@ func NewServerWithDeps(d ServerDeps) *Server {
 	s.mux.HandleFunc("POST /api/config/shopsocks5/notify-test", s.handleNotifyTest)
 	s.mux.HandleFunc("GET /api/config/shopsocks5/exclude", s.handleGetExclude)
 	s.mux.HandleFunc("POST /api/config/shopsocks5/exclude", s.handlePostExclude)
+	s.mux.HandleFunc("GET /api/config/9http", s.handleGetNineHTTP)
+	s.mux.HandleFunc("POST /api/config/9http", s.handlePostNineHTTP)
+	s.mux.HandleFunc("POST /api/config/9http/test", s.handleNineHTTPTest)
+	s.mux.HandleFunc("POST /api/groups/{name}/9http", s.handleNineHTTPFetch)
 	s.mux.HandleFunc("PUT /api/groups/{name}", s.handlePutGroup)
 	s.mux.HandleFunc("DELETE /api/groups/{name}", s.handleDeleteGroup)
 	s.mux.HandleFunc("GET /api/port-mappings", s.handleGetPortMappings)
@@ -307,6 +311,12 @@ const (
 	cfgLockWrite
 )
 
+// groupAction reports whether p is /api/groups/{name}/{action}. A group that
+// is itself named like an action (/api/groups/9http) does not match.
+func groupAction(p, action string) bool {
+	return strings.HasPrefix(p, "/api/groups/") && strings.HasSuffix(p, "/"+action) && strings.Count(p, "/") == 4
+}
+
 // cfgLockFor decides how a request locks the shared config.
 //
 // Unlocked routes either never touch s.cfg or do slow work (bcrypt, network
@@ -321,8 +331,10 @@ func cfgLockFor(r *http.Request) cfgLockMode {
 		p == "/api/system/dns/test",
 		p == "/api/health/check-now",
 		strings.HasPrefix(p, "/api/import/fetch-now/"),
-		strings.HasPrefix(p, "/api/groups/") && strings.HasSuffix(p, "/check-ip"),
-		strings.HasPrefix(p, "/api/groups/") && strings.HasSuffix(p, "/shopsocks5"),
+		groupAction(p, "check-ip"),
+		groupAction(p, "shopsocks5"),
+		groupAction(p, "9http"),
+		p == "/api/config/9http/test",
 		p == "/api/config/shopsocks5/account",
 		p == "/api/config/shopsocks5/notify-test",
 		p == "/api/config/shopsocks5/exclude",

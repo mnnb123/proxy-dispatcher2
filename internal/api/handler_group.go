@@ -124,6 +124,7 @@ func (s *Server) handleGetGroups(w http.ResponseWriter, r *http.Request) {
 		Capacity     int    `json:"capacity"`
 		Free         int    `json:"free"`
 		KeepHistory  bool   `json:"keep_history"`
+		Source       string `json:"source,omitempty"`
 	}
 	portRanges := make(map[string]string)
 	for _, m := range s.cfg.PortMappings {
@@ -146,7 +147,7 @@ func (s *Server) handleGetGroups(w http.ResponseWriter, r *http.Request) {
 		gv := groupView{
 			Name: g.Name, RotationMode: g.RotationMode,
 			ProxyCount: len(g.Proxies), AliveCount: len(g.Proxies) - dead, DeadCount: dead,
-			PortRange: portRanges[g.Name], KeepHistory: g.KeepHistory,
+			PortRange: portRanges[g.Name], KeepHistory: g.KeepHistory, Source: g.Source,
 		}
 		if m, ok := s.groupMapping(g.Name); ok {
 			gv.PortStart, gv.PortEnd = m.PortStart, m.PortEnd
@@ -207,7 +208,7 @@ func (s *Server) handleGetGroupProxies(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, map[string]interface{}{
 			"name": name, "vps_ip": s.cfg.VpsIp, "proxies": rows,
 			"port_start": m.PortStart, "port_end": m.PortEnd,
-			"keep_history": g.KeepHistory,
+			"keep_history": g.KeepHistory, "source": g.Source,
 		})
 		return
 	}
@@ -231,6 +232,12 @@ type groupReq struct {
 	RemovePorts bool `json:"remove_ports"`
 	// KeepHistory turns list history on/off for the group ("session" group).
 	KeepHistory *bool `json:"keep_history"`
+	// Source sets the group's proxy provider: "" (ShopSocks5) or "9http".
+	Source *string `json:"source"`
+}
+
+func validSource(src *string) bool {
+	return src == nil || *src == "" || *src == config.SourceNineHTTP
 }
 
 func (s *Server) handlePostGroup(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +262,14 @@ func (s *Server) handlePostGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ProxyType == "" {
 		req.ProxyType = "http"
+	}
+	if !validSource(req.Source) {
+		respondError(w, http.StatusBadRequest, "source must be empty or 9http")
+		return
+	}
+	source := ""
+	if req.Source != nil {
+		source = *req.Source
 	}
 	entries, errs := parser.ParseProxyList(req.RawText, req.ProxyType)
 
@@ -284,6 +299,7 @@ func (s *Server) handlePostGroup(w http.ResponseWriter, r *http.Request) {
 		Name: req.Name, Proxies: entries,
 		RotationMode: req.RotationMode, StickyTTLSec: req.StickyTTLSec,
 		KeepHistory: req.KeepHistory != nil && *req.KeepHistory,
+		Source:      source,
 	})
 	s.cfg.ProxyGroups = groups
 	if err := s.applyGroupChange(); err != nil {
@@ -323,6 +339,13 @@ func (s *Server) handlePutGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.KeepHistory != nil {
 		g.KeepHistory = *req.KeepHistory
+	}
+	if !validSource(req.Source) {
+		respondError(w, http.StatusBadRequest, "source must be empty or 9http")
+		return
+	}
+	if req.Source != nil {
+		g.Source = *req.Source
 	}
 	replaced := false
 	added, skipped := 0, 0
