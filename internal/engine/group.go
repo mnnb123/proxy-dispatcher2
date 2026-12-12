@@ -24,6 +24,9 @@ type ManagedGroup struct {
 	NoBypass bool
 	// Session: the group keeps history (a ShopSocks5 session group).
 	Session bool
+	// UDP: SOCKS5 clients of this group may open UDP associations, relayed
+	// through the port's proxy (config.ProxyGroup.UDP).
+	UDP bool
 	// direct: domains of a session group that leave straight from this
 	// server (config.ProxyGroup.DirectDomains, normalized). Never changed
 	// after the group is built.
@@ -94,6 +97,7 @@ func NewGroupManager(groups []config.ProxyGroup, mappings []config.PortMapping, 
 			Mode:     g.RotationMode,
 			NoBypass: g.KeepHistory && !g.Bypass,
 			Session:  g.KeepHistory,
+			UDP:      g.UDP,
 		}
 		if g.KeepHistory {
 			// Entries were validated when saved; a bad hand-edited list is

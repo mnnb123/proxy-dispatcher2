@@ -66,6 +66,11 @@ type ProxyGroup struct {
 	// a slow residential sock would crawl through). A domain covers its
 	// subdomains. Everything else keeps going through the proxy.
 	DirectDomains []string `json:"direct_domains,omitempty"`
+	// UDP lets SOCKS5 clients of this group send UDP (UDP ASSOCIATE). The
+	// datagrams go through the UDP relay of the port's own proxy, which must
+	// speak SOCKS5 with UDP support (9HTTP does). No rule and no direct
+	// domain applies to UDP. Off by default.
+	UDP bool `json:"udp,omitempty"`
 	// SessionAPI lets customers change the IP of a port of this session
 	// group through the key-authenticated /api/pub/port/... endpoints.
 	SessionAPI *SessionAPIConfig `json:"session_api,omitempty"`

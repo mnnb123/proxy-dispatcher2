@@ -469,7 +469,7 @@ func (s *Server) handleGetAutoKeep(w http.ResponseWriter, r *http.Request) {
 	if g.AutoKeep != nil {
 		c = *g.AutoKeep
 	}
-	out := map[string]interface{}{"config": c, "configured": g.AutoKeep != nil, "bypass": g.Bypass, "direct_domains": append([]string{}, g.DirectDomains...)}
+	out := map[string]interface{}{"config": c, "configured": g.AutoKeep != nil, "bypass": g.Bypass, "udp": g.UDP, "direct_domains": append([]string{}, g.DirectDomains...)}
 	if m, mapped := s.groupMapping(g.Name); mapped {
 		out["port_start"], out["capacity"] = m.PortStart, m.PortEnd-m.PortStart+1
 	}
@@ -498,6 +498,8 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 		Bypass bool `json:"bypass"`
 		// DirectDomains: ProxyGroup.DirectDomains; absent keeps the list.
 		DirectDomains *[]string `json:"direct_domains"`
+		// UDP: ProxyGroup.UDP; absent keeps the setting.
+		UDP *bool `json:"udp"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		respondError(w, http.StatusBadRequest, "bad json")
@@ -561,7 +563,12 @@ func (s *Server) handlePostAutoKeep(w http.ResponseWriter, r *http.Request) {
 	prev := s.cfg.ProxyGroups
 	groups := make([]config.ProxyGroup, len(prev))
 	copy(groups, prev)
-	routingChanged := g.Bypass != req.Bypass || strings.Join(g.DirectDomains, ",") != strings.Join(direct, ",")
+	udp := g.UDP
+	if req.UDP != nil {
+		udp = *req.UDP
+	}
+	routingChanged := g.Bypass != req.Bypass || g.UDP != udp || strings.Join(g.DirectDomains, ",") != strings.Join(direct, ",")
+	g.UDP = udp
 	g.AutoKeep = &c
 	g.Bypass = req.Bypass
 	g.DirectDomains = direct

@@ -383,6 +383,10 @@
           <label class="toggle-label" for="akBypass">Bypass: áp dụng các RULES (bypass và chặn) cho nhóm này (bỏ tích = toàn bộ traffic đi qua sock của port, không áp dụng rule nào, kể cả rule chặn)</label>
           <input type="checkbox" id="akBypass">
         </div>
+        <div class="toggle-row">
+          <label class="toggle-label" for="akUDP">UDP: cho khách dùng UDP qua port (SOCKS5 UDP ASSOCIATE). UDP luôn đi qua sock của port nên sock phải hỗ trợ UDP (9HTTP có); domain đi thẳng và các RULES không áp dụng cho UDP, nên trình duyệt dùng QUIC/HTTP3 sẽ tốn thêm data sock.</label>
+          <input type="checkbox" id="akUDP">
+        </div>
         <div class="row">
           <div class="col"><label for="akDirect">Domain đi thẳng từ VPS, không qua sock (để tải file lớn cho nhanh; cách nhau bằng dấu phẩy hoặc xuống dòng, gồm cả tên miền con; bỏ trống = không có). Các domain này sẽ thấy IP của VPS thay vì IP sock.</label><textarea id="akDirect" rows="2" placeholder="iosapps.itunes.apple.com" spellcheck="false"></textarea></div>
         </div>

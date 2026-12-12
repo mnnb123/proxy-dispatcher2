@@ -27,6 +27,9 @@ type Socks5Result struct {
 	// user/pass apart from a client that offered none.
 	AuthDenied bool
 	AuthTried  bool
+	// UDP is set when the session was a UDP ASSOCIATE (datagrams relayed
+	// through the upstream proxy) instead of a TCP CONNECT.
+	UDP bool
 }
 
 // credCheck adapts a validation callback to go-socks5's CredentialStore.
@@ -114,7 +117,10 @@ func (h *Socks5Handler) SetResourceProxyProvider(fn func() *config.ProxyEntry) {
 // direct, when non-nil, names the destinations that leave straight from this
 // server whatever the rules or noBypass say (a session group's direct
 // domains).
-func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *BufferedConn, proxy config.ProxyEntry, rotator Rotator, clientIP string, creds func(user, pass string) bool, noBypass bool, direct func(host string) bool) (*Socks5Result, error) {
+//
+// allowUDP lets the client open a UDP association (SOCKS5 UDP ASSOCIATE),
+// relayed through the upstream proxy's own UDP relay.
+func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *BufferedConn, proxy config.ProxyEntry, rotator Rotator, clientIP string, creds func(user, pass string) bool, noBypass bool, direct func(host string) bool, allowUDP bool) (*Socks5Result, error) {
 	const maxRetries = 3
 	var result Socks5Result
 	var portOnce sync.Once
@@ -257,9 +263,14 @@ func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *Buffer
 		return dialRoute(dialCtx, network, result.DestHost, "", targetAddr)
 	}
 
+	var udpErr error
+	udp := &udpRules{serve: func() {
+		udpErr = h.serveUDPAssociate(ctx, clientConn, proxy, clientIP, allowUDP, &result)
+	}}
 	conf := &socks5.Config{
 		Dial:     dialer,
 		Resolver: resolver,
+		Rules:    udp,
 		Logger:   nil,
 	}
 	var cc *credCheck
@@ -279,6 +290,12 @@ func (h *Socks5Handler) HandleConnection(ctx context.Context, clientConn *Buffer
 		result.AuthTried = cc.tried
 		result.RouteType = "blocked"
 		return &result, fmt.Errorf("socks5 authentication required")
+	}
+
+	if udp.done {
+		// Byte counts were set by the UDP relay; the library's own error
+		// (its refusal written to the closed connection) means nothing.
+		return &result, udpErr
 	}
 
 	// Collect byte counts after the session ends.

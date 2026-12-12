@@ -142,7 +142,7 @@ func (h *ConnHandler) handleSOCKS5(ctx context.Context, buffConn *engine.Buffere
 	if needAuth {
 		creds = h.whitelistMgr.CheckAccount
 	}
-	sResult, sErr := h.socks5H.HandleConnection(ctx, buffConn, *proxy, group.Rotator, clientIP, creds, group.NoBypass, group.GoesDirect)
+	sResult, sErr := h.socks5H.HandleConnection(ctx, buffConn, *proxy, group.Rotator, clientIP, creds, group.NoBypass, group.GoesDirect, group.UDP)
 	latency := time.Since(startTime).Milliseconds()
 	if sResult != nil && sResult.AuthDenied {
 		h.authFailed(outputPort, clientIP, "socks5", sResult.AuthTried)
@@ -150,6 +150,10 @@ func (h *ConnHandler) handleSOCKS5(ctx context.Context, buffConn *engine.Buffere
 	}
 
 	destHost, destPort, bytesSent, bytesRecv := extractSocksResult(sResult)
+	if sResult != nil && sResult.UDP {
+		h.recordUDP(outputPort, clientIP, destHost, destPort, proxyAddr, bytesSent, bytesRecv, latency, sErr)
+		return
+	}
 	if sResult != nil && sResult.ProxyUsed != "" {
 		proxyAddr = sResult.ProxyUsed
 	}
@@ -190,6 +194,24 @@ func (h *ConnHandler) handleSOCKS5(ctx context.Context, buffConn *engine.Buffere
 		h.logger.Debug("socks5 session error", "error", sErr)
 		h.record(outputPort, clientIP, destHost, destPort, "CONNECT", "", "socks5", routeType, inputProxy, errStr, 502, bytesSent, bytesRecv, latency)
 	}
+}
+
+// recordUDP logs a finished UDP association. The domain is the first
+// destination the client sent a datagram to (usually an IP).
+func (h *ConnHandler) recordUDP(outputPort int, clientIP, destHost, destPort, proxyAddr string, bytesSent, bytesRecv, latency int64, err error) {
+	if err != nil {
+		h.logger.Debug("socks5 udp associate failed", "error", err)
+		h.record(outputPort, clientIP, destHost, destPort, "UDP", "", "socks5", "proxy", proxyAddr, err.Error(), 502, 0, 0, latency)
+		return
+	}
+	if total := bytesSent + bytesRecv; total > 0 {
+		name := destHost
+		if name == "" {
+			name = "udp"
+		}
+		h.tracker.Record(name, total, "proxy")
+	}
+	h.record(outputPort, clientIP, destHost, destPort, "UDP", "", "socks5", "proxy", proxyAddr, "", 200, bytesSent, bytesRecv, latency)
 }
 
 // handleHTTP routes an HTTP/HTTPS connection based on rule evaluation.
